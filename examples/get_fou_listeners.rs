@@ -7,7 +7,7 @@ async fn main() {
     )
     .init();
 
-    let (connection, mut handle, _) = nl_fou::new_connection().unwrap();
+    let (connection, handle, _) = nl_fou::new_connection().unwrap();
     tokio::spawn(connection);
 
     for listener in handle.get_all().await.unwrap() {

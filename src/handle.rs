@@ -3,23 +3,40 @@
 use std::sync::Arc;
 
 use futures_util::{Stream, StreamExt, future::ready};
-use genetlink::{GenetlinkError, GenetlinkHandle};
+use genetlink::{GenetlinkError, GenetlinkHandle, RawGenlMessage};
 use netlink_packet_core::{
     NLM_F_ACK, NLM_F_DUMP, NLM_F_REQUEST, NetlinkMessage, NetlinkPayload,
 };
 use netlink_packet_fou::{FouCmd, FouMessage};
 use netlink_packet_generic::GenlMessage;
+use netlink_proto::ConnectionHandle;
 
 use crate::{FouConfig, FouError};
 
+/// A handle for issuing FOU generic-netlink requests.
+///
+/// Cloning the handle is cheap and shares the underlying connection and
+/// generic-netlink family ID cache.
 #[derive(Clone, Debug)]
 pub struct FouHandle {
     handle: GenetlinkHandle,
 }
 
+impl From<GenetlinkHandle> for FouHandle {
+    fn from(handle: GenetlinkHandle) -> Self {
+        Self { handle }
+    }
+}
+
+impl From<ConnectionHandle<RawGenlMessage>> for FouHandle {
+    fn from(handle: ConnectionHandle<RawGenlMessage>) -> Self {
+        Self::from(GenetlinkHandle::from(handle))
+    }
+}
+
 impl FouHandle {
     pub(crate) fn new(handle: GenetlinkHandle) -> Self {
-        Self { handle }
+        Self::from(handle)
     }
 
     /// Add the FOU listener defined by `config`.
@@ -27,7 +44,7 @@ impl FouHandle {
     /// The kernel rejects the request with `EALREADY` when a listener which
     /// holds the same local port, address family and addresses exists,
     /// delete it first to replace it.
-    pub async fn add(&mut self, config: &FouConfig) -> Result<(), FouError> {
+    pub async fn add(&self, config: &FouConfig) -> Result<(), FouError> {
         self.do_request(config.build(FouCmd::Add)?).await
     }
 
@@ -35,7 +52,7 @@ impl FouHandle {
     ///
     /// The listener is identified by its local port, address family and
     /// addresses, deleting a listener which does not exist fails.
-    pub async fn delete(&mut self, config: &FouConfig) -> Result<(), FouError> {
+    pub async fn delete(&self, config: &FouConfig) -> Result<(), FouError> {
         self.do_request(config.build(FouCmd::Del)?).await
     }
 
@@ -43,7 +60,7 @@ impl FouHandle {
     ///
     /// Every listener of the reply is parsed into a [FouConfig], which
     /// [FouHandle::add] accepts again.
-    pub async fn get_all(&mut self) -> Result<Vec<FouConfig>, FouError> {
+    pub async fn get_all(&self) -> Result<Vec<FouConfig>, FouError> {
         let message = FouMessage::new(FouCmd::Get);
         let mut stream =
             self.request(NLM_F_REQUEST | NLM_F_DUMP, message).await?;
@@ -58,11 +75,13 @@ impl FouHandle {
     /// Send an arbitrary [FouMessage] and manually handle the replies from
     /// the kernel.
     pub async fn request(
-        &mut self,
+        &self,
         nl_header_flags: u16,
         message: FouMessage,
-    ) -> Result<impl Stream<Item = Result<FouMessage, FouError>>, FouError>
-    {
+    ) -> Result<
+        impl Stream<Item = Result<FouMessage, FouError>> + use<>,
+        FouError,
+    > {
         let mut nl_msg =
             NetlinkMessage::from(GenlMessage::from_payload(message));
         nl_msg.header.flags = nl_header_flags;
@@ -73,10 +92,7 @@ impl FouHandle {
         }
     }
 
-    async fn do_request(
-        &mut self,
-        message: FouMessage,
-    ) -> Result<(), FouError> {
+    async fn do_request(&self, message: FouMessage) -> Result<(), FouError> {
         // A successful request is acknowledged with an `NLMSG_ERROR`
         // message without an error code, which ends the reply stream
         // without yielding an item, therefore an error is the only way a
