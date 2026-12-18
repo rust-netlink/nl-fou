@@ -42,16 +42,17 @@ impl FouHandle {
     /// Add the FOU listener defined by `config`.
     ///
     /// The kernel rejects the request with `EALREADY` when a listener which
-    /// holds the same local port, address family and addresses exists,
-    /// delete it first to replace it.
+    /// holds the same local port, address family, addresses, peer port and
+    /// interface index exists; delete it first to replace it.
     pub async fn add(&self, config: &FouConfig) -> Result<(), FouError> {
         self.do_request(config.build(FouCmd::Add)?).await
     }
 
     /// Delete the FOU listener defined by `config`.
     ///
-    /// The listener is identified by its local port, address family and
-    /// addresses, deleting a listener which does not exist fails.
+    /// The listener is identified by its local port, address family, local
+    /// and peer addresses, peer port and interface index. Deleting a
+    /// listener which does not exist fails.
     pub async fn delete(&self, config: &FouConfig) -> Result<(), FouError> {
         self.do_request(config.build(FouCmd::Del)?).await
     }
@@ -85,8 +86,9 @@ impl FouHandle {
 
     /// Dump all FOU listeners of the current network namespace.
     ///
-    /// Every listener of the reply is parsed into a [FouConfig], which
-    /// [FouHandle::add] accepts again.
+    /// Every listener is parsed into a [FouConfig] containing the modeled
+    /// attributes. Unmodeled attributes are available through
+    /// [FouHandle::request].
     pub async fn get_all(&self) -> Result<Vec<FouConfig>, FouError> {
         let message = FouMessage::new(FouCmd::Get);
         let mut stream =
