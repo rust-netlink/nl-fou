@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 
-use genetlink::{GenetlinkError, RawGenlMessage};
+use genetlink::RawGenlMessage;
 use netlink_proto::{Connection, NetlinkUnsolicitedStream};
 use netlink_sys::AsyncSocket;
 
-use crate::FouHandle;
+use crate::{FouError, FouHandle};
 
 #[cfg(feature = "tokio_socket")]
 #[allow(clippy::type_complexity)]
@@ -14,7 +14,7 @@ pub fn new_connection() -> Result<
         FouHandle,
         NetlinkUnsolicitedStream<RawGenlMessage>,
     ),
-    GenetlinkError,
+    FouError,
 > {
     new_connection_with_socket()
 }
@@ -26,7 +26,7 @@ pub fn new_connection_with_socket<S>() -> Result<
         FouHandle,
         NetlinkUnsolicitedStream<RawGenlMessage>,
     ),
-    GenetlinkError,
+    FouError,
 >
 where
     S: AsyncSocket,

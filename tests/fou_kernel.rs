@@ -169,7 +169,7 @@ async fn add_duplicate_fails() {
         .add(&direct_config(DUPLICATE_PORT))
         .await
         .expect_err("adding the same listener twice should fail");
-    assert_eq!(err.kind, nl_fou::ErrorKind::NetlinkError);
+    assert_eq!(err.kind(), nl_fou::ErrorKind::NetlinkError);
 
     handle
         .delete(&direct_config(DUPLICATE_PORT))
