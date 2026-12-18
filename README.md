@@ -64,7 +64,8 @@ async fn delete_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
   literal outside of this crate. Use `Default::default()` or
   `FouConfig::new()` and assign the properties instead.
 - `FouConfig::build()` validates the configuration and turns it into a
-  `FouMessage`, for example for `FouHandle::request()`.
+  `FouMessage`. Use `FouHandle::request()` with a complete
+  `NetlinkMessage<GenlMessage<FouMessage>>` for low-level control.
 - `FouHandle::get_all()` parses every attribute the kernel reports, the
   result of a dump can be applied again with `FouHandle::add()`.
 - The `fou` kernel module does not auto-load when the generic netlink

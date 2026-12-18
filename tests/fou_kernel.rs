@@ -102,6 +102,18 @@ async fn add_get_delete() {
     // The kernel reports an ipproto of zero for GUE, the parser hides it.
     assert_eq!(gue.ipproto, None);
 
+    let direct_by_port = handle
+        .get(&direct_config(DIRECT_PORT))
+        .await
+        .expect("targeted get failed");
+    assert_eq!(direct_by_port, *direct);
+
+    let gue_by_port = handle
+        .get(&gue_config(GUE_PORT))
+        .await
+        .expect("targeted get failed");
+    assert_eq!(gue_by_port, *gue);
+
     handle
         .delete(&direct_config(DIRECT_PORT))
         .await
@@ -114,6 +126,14 @@ async fn add_get_delete() {
     let listeners = handle.get_all().await.expect("failed to dump");
     assert!(find_port(&listeners, DIRECT_PORT).is_none());
     assert!(find_port(&listeners, GUE_PORT).is_none());
+
+    let err = handle
+        .get(&direct_config(DIRECT_PORT))
+        .await
+        .expect_err("targeted get should fail after deletion");
+    assert_eq!(err.kind(), nl_fou::ErrorKind::NetlinkError);
+    assert_eq!(err.raw_os_error(), Some(3)); // ESRCH
+    assert!(err.netlink_message().is_some());
 }
 
 #[tokio::test]

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use futures_util::{Stream, StreamExt, future::ready};
-use genetlink::{GenetlinkError, GenetlinkHandle, RawGenlMessage};
+use genetlink::{GenetlinkHandle, RawGenlMessage};
 use netlink_packet_core::{
     NLM_F_ACK, NLM_F_DUMP, NLM_F_REQUEST, NetlinkMessage, NetlinkPayload,
 };
@@ -56,6 +56,33 @@ impl FouHandle {
         self.do_request(config.build(FouCmd::Del)?).await
     }
 
+    /// Get the FOU listener selected by `config`.
+    ///
+    /// The kernel compares the local port, address family, local and peer
+    /// addresses, peer port and interface index. The encapsulation type and
+    /// IP protocol do not participate in the comparison. A missing listener
+    /// is reported as a netlink `ESRCH` error.
+    pub async fn get(&self, config: &FouConfig) -> Result<FouConfig, FouError> {
+        let message = config.build(FouCmd::Get)?;
+        let mut stream =
+            self.execute(NLM_F_REQUEST | NLM_F_ACK, message).await?;
+
+        let mut listeners = Vec::new();
+        while let Some(reply) = stream.next().await {
+            listeners.push(reply?);
+        }
+        match listeners.len() {
+            0 => Err(FouError::NotFound(format!(
+                "FOU listener for port {}",
+                config.port.unwrap_or_default()
+            ))),
+            1 => Ok(FouConfig::from(listeners.remove(0))),
+            count => Err(FouError::Bug(format!(
+                "received {count} replies for a targeted FOU get"
+            ))),
+        }
+    }
+
     /// Dump all FOU listeners of the current network namespace.
     ///
     /// Every listener of the reply is parsed into a [FouConfig], which
@@ -63,7 +90,7 @@ impl FouHandle {
     pub async fn get_all(&self) -> Result<Vec<FouConfig>, FouError> {
         let message = FouMessage::new(FouCmd::Get);
         let mut stream =
-            self.request(NLM_F_REQUEST | NLM_F_DUMP, message).await?;
+            self.execute(NLM_F_REQUEST | NLM_F_DUMP, message).await?;
 
         let mut listeners = Vec::new();
         while let Some(reply) = stream.next().await {
@@ -72,9 +99,42 @@ impl FouHandle {
         Ok(listeners)
     }
 
-    /// Send an arbitrary [FouMessage] and manually handle the replies from
-    /// the kernel.
+    /// Send a complete netlink request and return the kernel replies.
+    ///
+    /// The generic-netlink family ID is resolved automatically. Unlike the
+    /// high-level operations, this method does not consume acknowledgements
+    /// or dump termination messages, and preserves outer netlink headers and
+    /// generic-netlink metadata.
     pub async fn request(
+        &self,
+        message: NetlinkMessage<GenlMessage<FouMessage>>,
+    ) -> Result<
+        impl Stream<
+            Item = Result<NetlinkMessage<GenlMessage<FouMessage>>, FouError>,
+        > + use<>,
+        FouError,
+    > {
+        let request_for_error = message.clone();
+        let request_for_stream = message.clone();
+        self.handle
+            .request(message)
+            .await
+            .map(move |stream| {
+                stream.map(move |reply| {
+                    reply.map_err(|err| {
+                        FouError::from_genetlink_error(
+                            err,
+                            Some(&request_for_stream),
+                        )
+                    })
+                })
+            })
+            .map_err(|err| {
+                FouError::from_genetlink_error(err, Some(&request_for_error))
+            })
+    }
+
+    async fn execute(
         &self,
         nl_header_flags: u16,
         message: FouMessage,
@@ -85,11 +145,9 @@ impl FouHandle {
         let mut nl_msg =
             NetlinkMessage::from(GenlMessage::from_payload(message));
         nl_msg.header.flags = nl_header_flags;
-
-        match self.handle.request(nl_msg.clone()).await {
-            Ok(stream) => Ok(parse_nl_msg_stream(nl_msg, stream)),
-            Err(e) => Err(FouError::from_genetlink_error(e, Some(&nl_msg))),
-        }
+        let request = nl_msg.clone();
+        let stream = self.request(nl_msg).await?;
+        Ok(parse_nl_msg_stream(request, stream))
     }
 
     async fn do_request(&self, message: FouMessage) -> Result<(), FouError> {
@@ -98,7 +156,7 @@ impl FouHandle {
         // without yielding an item, therefore an error is the only way a
         // request fails.
         let mut stream =
-            self.request(NLM_F_REQUEST | NLM_F_ACK, message).await?;
+            self.execute(NLM_F_REQUEST | NLM_F_ACK, message).await?;
         while let Some(reply) = stream.next().await {
             reply?;
         }
@@ -109,7 +167,7 @@ impl FouHandle {
 fn parse_nl_msg_stream(
     nl_msg: NetlinkMessage<GenlMessage<FouMessage>>,
     stream: impl Stream<
-        Item = Result<NetlinkMessage<GenlMessage<FouMessage>>, GenetlinkError>,
+        Item = Result<NetlinkMessage<GenlMessage<FouMessage>>, FouError>,
     >,
 ) -> impl Stream<Item = Result<FouMessage, FouError>> {
     let nl_msg = Arc::new(nl_msg);
@@ -154,9 +212,7 @@ fn parse_nl_msg_stream(
                     ))),
                 }
             }
-            Err(e) => {
-                Some(Err(FouError::from_genetlink_error(e, Some(&nl_msg))))
-            }
+            Err(e) => Some(Err(e)),
         })
     })
 }
@@ -166,7 +222,6 @@ mod tests {
     use futures_util::stream;
     use netlink_packet_core::{DoneMessage, ErrorMessage, NetlinkHeader};
     use netlink_packet_fou::FouAttribute;
-    use netlink_proto::NetlinkProtoError;
 
     use super::*;
 
@@ -205,7 +260,7 @@ mod tests {
     async fn parse_replies(
         replies: Vec<NetlinkMsg>,
     ) -> Vec<Result<FouMessage, FouError>> {
-        let replies: Vec<Result<NetlinkMsg, GenetlinkError>> =
+        let replies: Vec<Result<NetlinkMsg, FouError>> =
             replies.into_iter().map(Ok).collect();
         parse_nl_msg_stream(inner_message(), stream::iter(replies))
             .collect()
@@ -259,9 +314,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stream_io_error_keeps_io_kind() {
-        let replies = vec![Err(GenetlinkError::ProtocolError(
-            NetlinkProtoError::SocketIo(std::io::Error::from_raw_os_error(13)),
+    async fn stream_error_is_forwarded() {
+        let replies = vec![Err(FouError::IoError(
+            std::io::Error::from_raw_os_error(13),
         ))];
 
         let replies =
