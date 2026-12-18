@@ -69,7 +69,7 @@ fn find_port(listeners: &[FouConfig], port: u16) -> Option<&FouConfig> {
 #[ignore = "needs root and the fou kernel module"]
 async fn add_get_delete() {
     load_fou_module();
-    let mut handle = connect().await;
+    let handle = connect().await;
 
     // Remove listeners left over by an interrupted test run.
     let _ = handle.delete(&direct_config(DIRECT_PORT)).await;
@@ -120,7 +120,7 @@ async fn add_get_delete() {
 #[ignore = "needs root and the fou kernel module"]
 async fn config_can_be_applied_again() {
     load_fou_module();
-    let mut handle = connect().await;
+    let handle = connect().await;
 
     let _ = handle.delete(&direct_config(REPLAY_PORT)).await;
     handle
@@ -157,7 +157,7 @@ async fn config_can_be_applied_again() {
 #[ignore = "needs root and the fou kernel module"]
 async fn add_duplicate_fails() {
     load_fou_module();
-    let mut handle = connect().await;
+    let handle = connect().await;
 
     let _ = handle.delete(&direct_config(DUPLICATE_PORT)).await;
     handle

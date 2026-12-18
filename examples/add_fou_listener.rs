@@ -18,7 +18,7 @@ async fn main() {
     let mut config = FouConfig::new(port);
     config.ipproto = Some(FouIpProtocol::Protocol(IpProtocol::Udp));
 
-    let (connection, mut handle, _) = nl_fou::new_connection().unwrap();
+    let (connection, handle, _) = nl_fou::new_connection().unwrap();
     tokio::spawn(connection);
     handle.add(&config).await.unwrap();
 

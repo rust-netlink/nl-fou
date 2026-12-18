@@ -6,6 +6,11 @@ use netlink_sys::AsyncSocket;
 
 use crate::{FouError, FouHandle};
 
+/// Create a new FOU connection using the default Tokio socket.
+///
+/// Returns the connection future, a [`FouHandle`] for sending requests, and
+/// the stream of unsolicited messages. Spawn or await the connection future
+/// for requests to be processed.
 #[cfg(feature = "tokio_socket")]
 #[allow(clippy::type_complexity)]
 pub fn new_connection() -> Result<
@@ -19,6 +24,7 @@ pub fn new_connection() -> Result<
     new_connection_with_socket()
 }
 
+/// Create a new FOU connection using the specified async socket type.
 #[allow(clippy::type_complexity)]
 pub fn new_connection_with_socket<S>() -> Result<
     (

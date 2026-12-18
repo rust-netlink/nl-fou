@@ -6,7 +6,7 @@
 use nl_fou::{FouConfig, FouIpProtocol, IpProtocol};
 
 async fn add_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
-    let (conn, mut handle, _) = nl_fou::new_connection()?;
+    let (conn, handle, _) = nl_fou::new_connection()?;
     tokio::spawn(conn);
 
     let mut config = FouConfig::new(5555);
@@ -22,7 +22,7 @@ async fn add_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
 
 ```rust
 async fn show_fou_listeners() -> Result<(), Box<dyn std::error::Error>> {
-    let (conn, mut handle, _) = nl_fou::new_connection()?;
+    let (conn, handle, _) = nl_fou::new_connection()?;
     tokio::spawn(conn);
 
     for listener in handle.get_all().await? {
@@ -41,7 +41,7 @@ The local port, the address family and the addresses identify a listener,
 use nl_fou::FouConfig;
 
 async fn delete_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
-    let (conn, mut handle, _) = nl_fou::new_connection()?;
+    let (conn, handle, _) = nl_fou::new_connection()?;
     tokio::spawn(conn);
 
     handle.delete(&FouConfig::new(5555)).await?;
