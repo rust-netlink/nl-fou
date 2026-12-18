@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MIT
+
+use std::{any::type_name, fmt::Debug};
+
+use nl_fou::{
+    ErrorKind, FouAddressFamily, FouAttribute, FouCmd, FouConfig, FouEncapType,
+    FouError, FouHandle, FouIpProtocol, FouMessage, IpProtocol, genl,
+    packet_core, packet_fou, packet_generic, proto, sys,
+};
+
+async fn shared_handle_operations_compile(
+    handle: &FouHandle,
+    config: &FouConfig,
+) {
+    let _ = handle.add(config).await;
+    let _ = handle.delete(config).await;
+    let _ = handle.get(config).await;
+    let _ = handle.get_all().await;
+
+    let message = packet_core::NetlinkMessage::from(
+        packet_generic::GenlMessage::from_payload(packet_fou::FouMessage::new(
+            FouCmd::Get,
+        )),
+    );
+    let _ = handle.request(message).await;
+}
+
+#[test]
+fn handles_are_clone_and_debug() {
+    fn assert_traits<T: Clone + Debug>() {}
+
+    assert_traits::<FouHandle>();
+}
+
+#[test]
+fn fou_handle_wraps_existing_connections() {
+    let _: fn(genl::GenetlinkHandle) -> FouHandle = FouHandle::from;
+    let _: fn(proto::ConnectionHandle<genl::RawGenlMessage>) -> FouHandle =
+        FouHandle::from;
+}
+
+#[test]
+fn shared_handle_signatures_are_usable() {
+    let _ = shared_handle_operations_compile;
+}
+
+#[test]
+fn public_dependency_paths_are_reexported() {
+    let _ = type_name::<genl::RawGenlMessage>();
+    let _ = type_name::<packet_core::NetlinkMessage<packet_fou::FouMessage>>();
+    let _ = type_name::<packet_generic::GenlMessage<packet_fou::FouMessage>>();
+    let _ = type_name::<proto::Connection<genl::RawGenlMessage>>();
+    let _ = type_name::<sys::SocketAddr>();
+}
+
+#[test]
+fn reachable_public_types_are_nameable() {
+    let _ = type_name::<Option<FouAddressFamily>>();
+    let _ = type_name::<Option<FouAttribute>>();
+    let _ = type_name::<Option<FouCmd>>();
+    let _ = type_name::<Option<FouConfig>>();
+    let _ = type_name::<Option<FouEncapType>>();
+    let _ = type_name::<Option<FouError>>();
+    let _ = type_name::<Option<FouHandle>>();
+    let _ = type_name::<Option<FouIpProtocol>>();
+    let _ = type_name::<Option<FouMessage>>();
+    let _ = type_name::<Option<IpProtocol>>();
+    let _ = type_name::<Option<ErrorKind>>();
+}
+
+#[test]
+fn complete_config_builders_are_public() {
+    let direct = FouConfig::direct(5555, IpProtocol::Udp);
+    let gue = FouConfig::gue(5555);
+
+    assert!(direct.build(FouCmd::Add).is_ok());
+    assert!(gue.build(FouCmd::Add).is_ok());
+}
+
+#[cfg(feature = "tokio_socket")]
+#[test]
+fn connection_constructor_uses_fou_error() {
+    let _: fn() -> Result<_, FouError> = nl_fou::new_connection;
+}
