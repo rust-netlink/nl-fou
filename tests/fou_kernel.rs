@@ -14,7 +14,10 @@
 //! sudo ./target/debug/deps/fou_kernel-* --ignored --nocapture
 //! ```
 
-use std::process::Command;
+use std::{
+    net::{IpAddr, Ipv4Addr},
+    process::Command,
+};
 
 use nl_fou::{
     FouAddressFamily, FouConfig, FouEncapType, FouHandle, FouIpProtocol,
@@ -27,6 +30,7 @@ const DIRECT_PORT: u16 = 15631;
 const GUE_PORT: u16 = 15632;
 const REPLAY_PORT: u16 = 15633;
 const DUPLICATE_PORT: u16 = 15634;
+const BOUND_PORT: u16 = 15635;
 
 /// Direct FOU which encapsulates UDP, the listener of `ip fou add port PORT
 /// ipproto 17`.
@@ -197,4 +201,52 @@ async fn add_duplicate_fails() {
         .delete(&direct_config(DUPLICATE_PORT))
         .await
         .expect("failed to delete listener");
+}
+
+#[tokio::test]
+#[ignore = "needs root and the fou kernel module"]
+async fn bound_ifindex_with_unspecified_local_round_trips() {
+    load_fou_module();
+    let handle = connect().await;
+    let ifindex: i32 = std::fs::read_to_string("/sys/class/net/lo/ifindex")
+        .expect("failed to read loopback interface index")
+        .trim()
+        .parse()
+        .expect("invalid loopback interface index");
+    let selector = FouConfig::direct(BOUND_PORT, IpProtocol::Udp)
+        .local(Ipv4Addr::UNSPECIFIED)
+        .ifindex(ifindex);
+
+    let _ = handle.delete(&selector).await;
+    handle
+        .add(&selector)
+        .await
+        .expect("failed to add interface-bound listener");
+
+    let listeners = handle.get_all().await.expect("failed to dump");
+    let listener = find_port(&listeners, BOUND_PORT)
+        .expect("interface-bound listener not dumped")
+        .clone();
+    assert_eq!(listener.local, Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED)));
+    assert_eq!(listener.ifindex, Some(ifindex));
+    assert_eq!(listener, selector);
+
+    let fetched = handle
+        .get(&selector)
+        .await
+        .expect("targeted get failed for interface-bound listener");
+    assert_eq!(fetched, listener);
+
+    handle
+        .delete(&selector)
+        .await
+        .expect("failed to delete interface-bound listener");
+    handle
+        .add(&listener)
+        .await
+        .expect("failed to replay interface-bound listener");
+    handle
+        .delete(&listener)
+        .await
+        .expect("failed to delete replayed listener");
 }
