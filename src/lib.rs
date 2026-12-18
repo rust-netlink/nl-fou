@@ -8,6 +8,8 @@
 //! To add a FOU listener which encapsulates UDP to port 5555:
 //!
 //! ```no_run
+//! # #[cfg(feature = "tokio_socket")]
+//! # fn add_example() {
 //! use nl_fou::{FouConfig, IpProtocol};
 //!
 //! async fn add_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
@@ -18,12 +20,15 @@
 //!     handle.add(&config).await?;
 //!     Ok(())
 //! }
+//! # }
 //! ```
 //!
 //! To list all FOU listeners, [FouHandle::get_all] turns every listener of
 //! the kernel reply into a [FouConfig]:
 //!
 //! ```no_run
+//! # #[cfg(feature = "tokio_socket")]
+//! # fn list_example() {
 //! async fn show_fou_listeners() -> Result<(), Box<dyn std::error::Error>> {
 //!     let (conn, handle, _) = nl_fou::new_connection()?;
 //!     tokio::spawn(conn);
@@ -33,6 +38,7 @@
 //!     }
 //!     Ok(())
 //! }
+//! # }
 //! ```
 //!
 //! To get one FOU listener, supply the full listener key to [FouHandle::get].
@@ -41,6 +47,8 @@
 //! of `ip fou del`:
 //!
 //! ```no_run
+//! # #[cfg(feature = "tokio_socket")]
+//! # fn delete_example() {
 //! use nl_fou::FouConfig;
 //!
 //! async fn delete_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
@@ -50,6 +58,7 @@
 //!     handle.delete(&FouConfig::new(5555)).await?;
 //!     Ok(())
 //! }
+//! # }
 //! ```
 //!
 //! A [FouConfig] which [FouHandle::get_all] returned describes a modeled
@@ -84,6 +93,6 @@ pub use self::{
 };
 
 // Compile the examples of the README as doc tests.
-#[cfg(doctest)]
+#[cfg(all(doctest, feature = "tokio_socket"))]
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
