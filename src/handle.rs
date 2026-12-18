@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: MIT
 
-use std::{io, sync::Arc};
+use std::sync::Arc;
 
 use futures_util::{Stream, StreamExt, future::ready};
 use genetlink::{GenetlinkError, GenetlinkHandle};
 use netlink_packet_core::{
-    ErrorMessage, NLM_F_ACK, NLM_F_DUMP, NLM_F_REQUEST, NetlinkMessage,
-    NetlinkPayload,
+    NLM_F_ACK, NLM_F_DUMP, NLM_F_REQUEST, NetlinkMessage, NetlinkPayload,
 };
 use netlink_packet_fou::{FouCmd, FouMessage};
 use netlink_packet_generic::GenlMessage;
 
-use crate::{ErrorKind, FouConfig, FouError};
+use crate::{FouConfig, FouError};
 
 #[derive(Clone, Debug)]
 pub struct FouHandle {
@@ -70,11 +69,7 @@ impl FouHandle {
 
         match self.handle.request(nl_msg.clone()).await {
             Ok(stream) => Ok(parse_nl_msg_stream(nl_msg, stream)),
-            Err(e) => Err(FouError::new(
-                ErrorKind::NetlinkError,
-                format!("Netlink request failed: {e}"),
-                Some(nl_msg),
-            )),
+            Err(e) => Err(FouError::from_genetlink_error(e, Some(&nl_msg))),
         }
     }
 
@@ -117,71 +112,37 @@ fn parse_nl_msg_stream(
                     // An acknowledgement holds no error code and completes
                     // the request.
                     NetlinkPayload::Error(err) if err.code == 0 => None,
-                    NetlinkPayload::Error(err) => Some(Err(FouError::new(
-                        ErrorKind::NetlinkError,
-                        netlink_error_message(&err),
-                        Some((*nl_msg).clone()),
-                    ))),
+                    NetlinkPayload::Error(err) => Some(Err(
+                        FouError::from_netlink_error(err, Some(&nl_msg)),
+                    )),
                     // A dump reports its error code in the message which
                     // ends the dump.
                     NetlinkPayload::Done(done) => match done.code {
                         None | Some(0) => None,
-                        Some(code) => Some(Err(FouError::new(
-                            ErrorKind::NetlinkError,
-                            format!(
-                                "Netlink dump failed: {}",
-                                io::Error::from_raw_os_error(-code)
-                            ),
-                            Some((*nl_msg).clone()),
+                        Some(code) => Some(Err(FouError::netlink_dump_error(
+                            code,
+                            Some(&nl_msg),
                         ))),
                     },
                     NetlinkPayload::Noop => None,
                     // An overrun message holds raw bytes of a message which
-                    // could not be read, attach the request instead.
-                    NetlinkPayload::Overrun(_) => Some(Err(FouError::new(
-                        ErrorKind::Bug,
-                        "Netlink message overrun, messages were lost"
-                            .to_string(),
-                        Some((*nl_msg).clone()),
-                    ))),
-                    payload => Some(Err(FouError::new(
-                        ErrorKind::Bug,
-                        format!(
-                            "Unexpected NetlinkPayload type: {}",
-                            payload_type(&payload)
-                        ),
-                        Some(NetlinkMessage::new(header, payload)),
+                    // could not be read.
+                    NetlinkPayload::Overrun(_) => {
+                        Some(Err(FouError::RequestFailed(
+                            "Netlink message overrun, messages were lost"
+                                .to_string(),
+                        )))
+                    }
+                    payload => Some(Err(FouError::unexpected_message(
+                        NetlinkMessage::new(header, payload),
                     ))),
                 }
             }
-            Err(e) => Some(Err(FouError::new(
-                ErrorKind::DecodeError,
-                format!("netlink decode error: {e}"),
-                Some((*nl_msg).clone()),
-            ))),
+            Err(e) => {
+                Some(Err(FouError::from_genetlink_error(e, Some(&nl_msg))))
+            }
         })
     })
-}
-
-/// Describe a netlink error by its errno.
-fn netlink_error_message(err: &ErrorMessage) -> String {
-    if err.code == 0 {
-        "Netlink error: no error code".to_string()
-    } else {
-        format!("Netlink error: {}", io::Error::from_raw_os_error(-err.code))
-    }
-}
-
-/// Name the type of `payload` without rendering its content.
-fn payload_type<I>(payload: &NetlinkPayload<I>) -> &'static str {
-    match payload {
-        NetlinkPayload::Done(_) => "Done",
-        NetlinkPayload::Error(_) => "Error",
-        NetlinkPayload::Noop => "Noop",
-        NetlinkPayload::Overrun(_) => "Overrun",
-        NetlinkPayload::InnerMessage(_) => "InnerMessage",
-        _ => "Unknown",
-    }
 }
 
 #[cfg(test)]
@@ -189,6 +150,7 @@ mod tests {
     use futures_util::stream;
     use netlink_packet_core::{DoneMessage, ErrorMessage, NetlinkHeader};
     use netlink_packet_fou::FouAttribute;
+    use netlink_proto::NetlinkProtoError;
 
     use super::*;
 
@@ -250,12 +212,10 @@ mod tests {
 
         assert_eq!(replies.len(), 1);
         let err = replies[0].as_ref().expect_err("expected an error");
-        assert_eq!(err.kind, ErrorKind::NetlinkError);
-        assert!(
-            err.msg.contains("Invalid argument"),
-            "unexpected error message: {}",
-            err.msg
-        );
+        assert_eq!(err.kind(), crate::ErrorKind::NetlinkError);
+        assert_eq!(err.raw_os_error(), Some(22));
+        assert!(err.netlink_message().is_some());
+        assert!(err.to_string().contains("Invalid argument"));
     }
 
     #[tokio::test]
@@ -264,12 +224,9 @@ mod tests {
 
         assert_eq!(replies.len(), 1);
         let err = replies[0].as_ref().expect_err("expected an error");
-        assert_eq!(err.kind, ErrorKind::NetlinkError);
-        assert!(
-            err.msg.contains("No such device"),
-            "unexpected error message: {}",
-            err.msg
-        );
+        assert_eq!(err.kind(), crate::ErrorKind::NetlinkError);
+        assert_eq!(err.raw_os_error(), Some(19));
+        assert!(err.to_string().contains("No such device"));
     }
 
     #[tokio::test]
@@ -282,6 +239,23 @@ mod tests {
 
         assert_eq!(replies.len(), 1);
         let err = replies[0].as_ref().expect_err("expected an error");
-        assert_eq!(err.kind, ErrorKind::Bug);
+        assert_eq!(err.kind(), crate::ErrorKind::RequestFailed);
+    }
+
+    #[tokio::test]
+    async fn stream_io_error_keeps_io_kind() {
+        let replies = vec![Err(GenetlinkError::ProtocolError(
+            NetlinkProtoError::SocketIo(std::io::Error::from_raw_os_error(13)),
+        ))];
+
+        let replies =
+            parse_nl_msg_stream(inner_message(), stream::iter(replies))
+                .collect::<Vec<_>>()
+                .await;
+
+        assert_eq!(replies.len(), 1);
+        let err = replies[0].as_ref().expect_err("expected an error");
+        assert_eq!(err.kind(), crate::ErrorKind::IoError);
+        assert_eq!(err.raw_os_error(), Some(13));
     }
 }

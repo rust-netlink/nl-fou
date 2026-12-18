@@ -7,7 +7,7 @@ use netlink_packet_fou::{
     FouMessage,
 };
 
-use crate::{ErrorKind, FouError};
+use crate::FouError;
 
 /// The configuration of a FOU listener, as accepted by `ip fou add` and
 /// `ip fou del` of iproute2, and as `ip fou show` reports it.
@@ -211,7 +211,7 @@ impl From<FouMessage> for FouConfig {
 }
 
 fn invalid_input(msg: &str) -> FouError {
-    FouError::new(ErrorKind::InvalidInput, msg.to_string(), None)
+    FouError::invalid_input(msg)
 }
 
 #[cfg(test)]
