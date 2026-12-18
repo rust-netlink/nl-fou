@@ -75,3 +75,6 @@ async fn delete_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
 - The `fou` kernel module does not auto-load when the generic netlink
   family is resolved, load it with `modprobe fou` before adding a
   listener.
+- The generic-netlink, netlink packet, protocol, and socket types used in
+  public signatures are re-exported as `genl`, `packet_core`, `packet_fou`,
+  `packet_generic`, `proto`, and `sys`.
