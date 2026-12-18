@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+#![cfg(feature = "tokio_socket")]
+
 //! Integration tests exercising the kernel FOU generic netlink API.
 //!
 //! These tests need `CAP_NET_ADMIN` and the `fou` kernel module, they add

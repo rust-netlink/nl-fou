@@ -1,5 +1,12 @@
 # Rust crate for linux FOU netlink management
 
+## Features
+
+- The default `tokio_socket` feature provides `new_connection()` using Tokio.
+- Disable default features and enable `async_io` to support other async
+  runtimes through `new_connection_with_socket()`. The previous
+  `async_io_socket` feature name remains available as a compatibility alias.
+
 ## To add a FOU listener
 
 ```rust
