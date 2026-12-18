@@ -8,14 +8,13 @@
 //! To add a FOU listener which encapsulates UDP to port 5555:
 //!
 //! ```no_run
-//! use nl_fou::{FouConfig, FouIpProtocol, IpProtocol};
+//! use nl_fou::{FouConfig, IpProtocol};
 //!
 //! async fn add_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
 //!     let (conn, handle, _) = nl_fou::new_connection()?;
 //!     tokio::spawn(conn);
 //!
-//!     let mut config = FouConfig::new(5555);
-//!     config.ipproto = Some(FouIpProtocol::Protocol(IpProtocol::Udp));
+//!     let config = FouConfig::direct(5555, IpProtocol::Udp);
 //!     handle.add(&config).await?;
 //!     Ok(())
 //! }
@@ -36,8 +35,10 @@
 //! }
 //! ```
 //!
-//! To delete a FOU listener, its local port, address family and addresses
-//! identify it, [FouConfig::new] sets the defaults of `ip fou del`:
+//! To get one FOU listener, supply the full listener key to [FouHandle::get].
+//! To delete a FOU listener, its local port, address family, addresses, peer
+//! port and interface index identify it; [FouConfig::new] sets the defaults
+//! of `ip fou del`:
 //!
 //! ```no_run
 //! use nl_fou::FouConfig;
@@ -51,8 +52,9 @@
 //! }
 //! ```
 //!
-//! A [FouConfig] which [FouHandle::get_all] returned describes a listener
-//! of the kernel, [FouHandle::add] accepts it again.
+//! A [FouConfig] which [FouHandle::get_all] returned describes a modeled
+//! listener of the kernel, [FouHandle::add] accepts it again. Use
+//! [FouHandle::request] when unmodeled attributes must be retained.
 
 mod config;
 mod connection;

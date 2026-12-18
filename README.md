@@ -3,14 +3,13 @@
 ## To add a FOU listener
 
 ```rust
-use nl_fou::{FouConfig, FouIpProtocol, IpProtocol};
+use nl_fou::{FouConfig, IpProtocol};
 
 async fn add_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
     let (conn, handle, _) = nl_fou::new_connection()?;
     tokio::spawn(conn);
 
-    let mut config = FouConfig::new(5555);
-    config.ipproto = Some(FouIpProtocol::Protocol(IpProtocol::Udp));
+    let config = FouConfig::direct(5555, IpProtocol::Udp);
     handle.add(&config).await?;
     Ok(())
 }
@@ -34,8 +33,9 @@ async fn show_fou_listeners() -> Result<(), Box<dyn std::error::Error>> {
 
 ## To delete a FOU listener
 
-The local port, the address family and the addresses identify a listener,
-`FouConfig::new()` sets the defaults of `ip fou del`:
+The local port, address family, local and peer addresses, peer port and
+interface index identify a listener. `FouConfig::new()` sets the defaults of
+`ip fou del`:
 
 ```rust
 use nl_fou::FouConfig;
@@ -51,23 +51,27 @@ async fn delete_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Notes
 
-- `FouConfig::new(port)` creates a listener with the IPv4 address family
-  and direct FOU encapsulation, the encapsulation type of
-  `ip fou add port 5555`.
+- `FouConfig::direct(port, protocol)` and `FouConfig::gue(port)` create
+  complete IPv4 listener configurations. `FouConfig::new(port)` creates the
+  base configuration with direct FOU encapsulation.
 - `FouHandle::add()` validates the configuration as `ip fou` does: a
   direct listener needs `ipproto`, a GUE listener must not set it, and a
-  peer address and a peer port come in pairs.
+  peer address and a peer port come in pairs. `FouConfig::build()` also
+  rejects unsupported commands, address families, encapsulation types and
+  protocols, as well as invalid interface indexes.
 - `FouHandle::add()` fails when a listener which holds the same local
-  port, address family and addresses exists, delete it first to replace
-  it.
+  port, address family, addresses, peer port and interface index exists,
+  delete it first to replace it.
 - `FouConfig` is `#[non_exhaustive]`, it can not be built with a struct
-  literal outside of this crate. Use `Default::default()` or
-  `FouConfig::new()` and assign the properties instead.
+  literal outside of this crate. Use `FouConfig::direct()`,
+  `FouConfig::gue()`, or `FouConfig::new()` with the fluent setters instead.
 - `FouConfig::build()` validates the configuration and turns it into a
   `FouMessage`. Use `FouHandle::request()` with a complete
   `NetlinkMessage<GenlMessage<FouMessage>>` for low-level control.
-- `FouHandle::get_all()` parses every attribute the kernel reports, the
-  result of a dump can be applied again with `FouHandle::add()`.
+- `FouHandle::get()` gets one listener selected by the full listener key.
+  `FouHandle::get_all()` parses every modeled attribute the kernel reports;
+  the returned configuration can be applied again with `FouHandle::add()`.
+  Use `FouHandle::request()` if unmodeled attributes must be retained.
 - The `fou` kernel module does not auto-load when the generic netlink
   family is resolved, load it with `modprobe fou` before adding a
   listener.
