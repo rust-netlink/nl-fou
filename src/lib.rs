@@ -61,11 +61,18 @@ mod connection;
 mod error;
 mod handle;
 
+// Re-export crates whose types are part of this crate's public API.
+pub use genetlink as genl;
+pub use netlink_packet_core as packet_core;
+pub use netlink_packet_fou as packet_fou;
 #[doc(no_inline)]
 pub use netlink_packet_fou::{
     FouAddressFamily, FouAttribute, FouCmd, FouEncapType, FouIpProtocol,
     FouMessage, IpProtocol,
 };
+pub use netlink_packet_generic as packet_generic;
+pub use netlink_proto as proto;
+pub use netlink_proto::sys;
 
 #[cfg(feature = "tokio_socket")]
 pub use self::connection::new_connection;
