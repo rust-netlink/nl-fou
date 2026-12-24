@@ -4,7 +4,7 @@
 
 //! Integration tests exercising the kernel FOU generic netlink API.
 //!
-//! These tests need `CAP_NET_ADMIN` and the `fou` kernel module, they add
+//! These tests need `CAP_NET_ADMIN` and the `fou` kernel module, they apply
 //! and remove FOU listeners in the current network namespace. Therefore
 //! they are `#[ignore]`d by default. Build the test binary as an
 //! unprivileged user and run it as root, for example:
@@ -20,8 +20,8 @@ use std::{
 };
 
 use nl_fou::{
-    FouAddressFamily, FouConfig, FouEncapType, FouHandle, FouIpProtocol,
-    IpProtocol,
+    ErrorKind, FouAddressFamily, FouConfig, FouEncapType, FouHandle,
+    FouIpProtocol, IpProtocol,
 };
 
 /// Ports unlikely to be used by another listener. Every test uses its own
@@ -31,6 +31,7 @@ const GUE_PORT: u16 = 15632;
 const REPLAY_PORT: u16 = 15633;
 const DUPLICATE_PORT: u16 = 15634;
 const BOUND_PORT: u16 = 15635;
+const REPLACE_PORT: u16 = 15636;
 
 /// Direct FOU which encapsulates UDP, the listener of `ip fou add port PORT
 /// ipproto 17`.
@@ -73,7 +74,7 @@ fn find_port(listeners: &[FouConfig], port: u16) -> Option<&FouConfig> {
 
 #[tokio::test]
 #[ignore = "needs root and the fou kernel module"]
-async fn add_get_delete() {
+async fn apply_show_delete() {
     load_fou_module();
     let handle = connect().await;
 
@@ -82,17 +83,17 @@ async fn add_get_delete() {
     let _ = handle.delete(&gue_config(GUE_PORT)).await;
 
     handle
-        .add(&direct_config(DIRECT_PORT))
+        .apply(&direct_config(DIRECT_PORT))
         .await
-        .expect("failed to add listener");
+        .expect("failed to apply direct listener");
     handle
-        .add(&gue_config(GUE_PORT))
+        .apply(&gue_config(GUE_PORT))
         .await
-        .expect("failed to add listener");
+        .expect("failed to apply GUE listener");
 
-    let listeners = handle.get_all().await.expect("failed to dump");
+    let listeners = handle.show().await.expect("failed to show listeners");
     let direct =
-        find_port(&listeners, DIRECT_PORT).expect("direct listener not dumped");
+        find_port(&listeners, DIRECT_PORT).expect("direct listener not shown");
     assert_eq!(direct.family, Some(FouAddressFamily::Ipv4));
     assert_eq!(direct.encap, Some(FouEncapType::Direct));
     assert_eq!(
@@ -102,103 +103,121 @@ async fn add_get_delete() {
     assert_eq!(direct.local, None);
     assert_eq!(direct.peer, None);
 
-    let gue = find_port(&listeners, GUE_PORT).expect("gue listener not dumped");
+    let gue = find_port(&listeners, GUE_PORT).expect("GUE listener not shown");
     assert_eq!(gue.family, Some(FouAddressFamily::Ipv4));
     assert_eq!(gue.encap, Some(FouEncapType::Gue));
     // The kernel reports an ipproto of zero for GUE, the parser hides it.
     assert_eq!(gue.ipproto, None);
 
-    let direct_by_port = handle
-        .get(&direct_config(DIRECT_PORT))
-        .await
-        .expect("targeted get failed");
-    assert_eq!(direct_by_port, *direct);
-
-    let gue_by_port = handle
-        .get(&gue_config(GUE_PORT))
-        .await
-        .expect("targeted get failed");
-    assert_eq!(gue_by_port, *gue);
-
     handle
         .delete(&direct_config(DIRECT_PORT))
         .await
-        .expect("failed to delete listener");
+        .expect("failed to delete direct listener");
     handle
         .delete(&gue_config(GUE_PORT))
         .await
-        .expect("failed to delete listener");
+        .expect("failed to delete GUE listener");
 
-    let listeners = handle.get_all().await.expect("failed to dump");
+    let listeners = handle.show().await.expect("failed to show listeners");
     assert!(find_port(&listeners, DIRECT_PORT).is_none());
     assert!(find_port(&listeners, GUE_PORT).is_none());
 
     let err = handle
-        .get(&direct_config(DIRECT_PORT))
+        .delete(&direct_config(DIRECT_PORT))
         .await
-        .expect_err("targeted get should fail after deletion");
-    assert_eq!(err.kind(), nl_fou::ErrorKind::NotFound);
+        .expect_err("deleting a missing listener should fail");
+    assert_eq!(err.kind(), ErrorKind::NotFound);
     assert_eq!(err.raw_os_error(), Some(3)); // ESRCH
     assert!(err.netlink_message().is_some());
 }
 
 #[tokio::test]
 #[ignore = "needs root and the fou kernel module"]
-async fn config_can_be_applied_again() {
+async fn apply_is_idempotent() {
     load_fou_module();
     let handle = connect().await;
 
-    let _ = handle.delete(&direct_config(REPLAY_PORT)).await;
+    let _ = handle.delete(&direct_config(DUPLICATE_PORT)).await;
     handle
-        .add(&direct_config(REPLAY_PORT))
+        .apply(&direct_config(DUPLICATE_PORT))
         .await
-        .expect("failed to add listener");
-
-    let listeners = handle.get_all().await.expect("failed to dump");
-    let config = find_port(&listeners, REPLAY_PORT)
-        .expect("listener not dumped")
-        .clone();
-
+        .expect("failed to apply listener");
     handle
-        .delete(&direct_config(REPLAY_PORT))
+        .apply(&direct_config(DUPLICATE_PORT))
         .await
-        .expect("failed to delete listener");
+        .expect("applying the same listener again should be a no-op");
 
-    // The config describes the kernel state, the kernel accepts it again.
+    let listeners = handle.show().await.expect("failed to show listeners");
+    assert_eq!(
+        listeners
+            .iter()
+            .filter(|listener| listener.port == Some(DUPLICATE_PORT))
+            .count(),
+        1
+    );
+
     handle
-        .add(&config)
-        .await
-        .expect("failed to apply the config");
-
-    let listeners = handle.get_all().await.expect("failed to dump");
-    assert_eq!(find_port(&listeners, REPLAY_PORT), Some(&config));
-
-    handle
-        .delete(&direct_config(REPLAY_PORT))
+        .delete(&direct_config(DUPLICATE_PORT))
         .await
         .expect("failed to delete listener");
 }
 
 #[tokio::test]
 #[ignore = "needs root and the fou kernel module"]
-async fn add_duplicate_fails() {
+async fn parsed_config_can_be_applied_again() {
     load_fou_module();
     let handle = connect().await;
 
-    let _ = handle.delete(&direct_config(DUPLICATE_PORT)).await;
+    let _ = handle.delete(&direct_config(REPLAY_PORT)).await;
     handle
-        .add(&direct_config(DUPLICATE_PORT))
+        .apply(&direct_config(REPLAY_PORT))
         .await
-        .expect("failed to add listener");
+        .expect("failed to apply listener");
 
-    let err = handle
-        .add(&direct_config(DUPLICATE_PORT))
+    let listeners = handle.show().await.expect("failed to show listeners");
+    let config = find_port(&listeners, REPLAY_PORT)
+        .expect("listener not shown")
+        .clone();
+
+    // Applying the parsed configuration is a no-op.
+    handle
+        .apply(&config)
         .await
-        .expect_err("adding the same listener twice should fail");
-    assert_eq!(err.kind(), nl_fou::ErrorKind::NetlinkError);
+        .expect("failed to reapply parsed configuration");
+
+    let listeners = handle.show().await.expect("failed to show listeners");
+    assert_eq!(find_port(&listeners, REPLAY_PORT), Some(&config));
 
     handle
-        .delete(&direct_config(DUPLICATE_PORT))
+        .delete(&config)
+        .await
+        .expect("failed to delete listener");
+}
+
+#[tokio::test]
+#[ignore = "needs root and the fou kernel module"]
+async fn apply_replaces_different_config() {
+    load_fou_module();
+    let handle = connect().await;
+
+    let _ = handle.delete(&direct_config(REPLACE_PORT)).await;
+    handle
+        .apply(&direct_config(REPLACE_PORT))
+        .await
+        .expect("failed to apply direct listener");
+    handle
+        .apply(&gue_config(REPLACE_PORT))
+        .await
+        .expect("failed to replace direct listener with GUE");
+
+    let listeners = handle.show().await.expect("failed to show listeners");
+    let listener = find_port(&listeners, REPLACE_PORT)
+        .expect("replacement listener not shown");
+    assert_eq!(listener.encap, Some(FouEncapType::Gue));
+    assert_eq!(listener.ipproto, None);
+
+    handle
+        .delete(&gue_config(REPLACE_PORT))
         .await
         .expect("failed to delete listener");
 }
@@ -219,30 +238,30 @@ async fn bound_ifindex_with_unspecified_local_round_trips() {
 
     let _ = handle.delete(&selector).await;
     handle
-        .add(&selector)
+        .apply(&selector)
         .await
-        .expect("failed to add interface-bound listener");
+        .expect("failed to apply interface-bound listener");
 
-    let listeners = handle.get_all().await.expect("failed to dump");
+    let listeners = handle.show().await.expect("failed to show listeners");
     let listener = find_port(&listeners, BOUND_PORT)
-        .expect("interface-bound listener not dumped")
+        .expect("interface-bound listener not shown")
         .clone();
     assert_eq!(listener.local, Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED)));
     assert_eq!(listener.ifindex, Some(ifindex));
     assert_eq!(listener, selector);
 
-    let fetched = handle
-        .get(&selector)
+    // Applying the parsed listener is a no-op.
+    handle
+        .apply(&listener)
         .await
-        .expect("targeted get failed for interface-bound listener");
-    assert_eq!(fetched, listener);
+        .expect("failed to reapply interface-bound listener");
 
     handle
         .delete(&selector)
         .await
         .expect("failed to delete interface-bound listener");
     handle
-        .add(&listener)
+        .apply(&listener)
         .await
         .expect("failed to replay interface-bound listener");
     handle

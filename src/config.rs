@@ -13,10 +13,20 @@ use crate::FouError;
 /// The configuration of a FOU listener, as accepted by `ip fou add` and
 /// `ip fou del` of iproute2, and as `ip fou show` reports it.
 ///
+/// This is the shared type of [FouHandle::apply](crate::FouHandle::apply),
+/// [FouHandle::show](crate::FouHandle::show) and
+/// [FouHandle::delete](crate::FouHandle::delete). `apply()` uses every
+/// property. `show()` returns every listener without filtering, and
+/// `delete()` uses only the listener key properties: port, family, local and
+/// peer addresses, peer port and interface index.
+///
 /// Properties the kernel reports as unused are `None`, except that address
 /// presence is retained when it is required to identify a listener. Use
 /// [`FouConfig::build`] to turn the configuration back into a
 /// [`FouMessage`].
+///
+/// The properties are public. The struct is `#[non_exhaustive]`, so it can
+/// not be built with a struct literal outside of this crate.
 ///
 /// [`TryFrom<FouMessage>`] discards attributes which are not modeled here and
 /// validates that the parsed configuration can be added again.
@@ -56,7 +66,7 @@ pub struct FouConfig {
 impl FouConfig {
     /// Create an IPv4 FOU config with [`FouEncapType::Direct`] encapsulation.
     ///
-    /// Adding a direct listener also requires [`FouConfig::ipproto`]. Use
+    /// Applying a direct listener also requires [`FouConfig::ipproto`]. Use
     /// [`FouConfig::direct`] or [`FouConfig::gue`] to construct a complete
     /// listener directly.
     pub fn new(port: u16) -> Self {

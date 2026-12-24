@@ -5,35 +5,35 @@
 //! [iproute2](https://git.kernel.org/pub/scm/network/iproute2/iproute2.git)
 //! does.
 //!
-//! To add a FOU listener which encapsulates UDP to port 5555:
+//! To apply a FOU listener which encapsulates UDP to port 5555:
 //!
 //! ```no_run
 //! # #[cfg(feature = "tokio_socket")]
-//! # fn add_example() {
+//! # fn apply_example() {
 //! use nl_fou::{FouConfig, IpProtocol};
 //!
-//! async fn add_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
+//! async fn apply_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
 //!     let (conn, handle, _) = nl_fou::new_connection()?;
 //!     tokio::spawn(conn);
 //!
 //!     let config = FouConfig::direct(5555, IpProtocol::Udp);
-//!     handle.add(&config).await?;
+//!     handle.apply(&config).await?;
 //!     Ok(())
 //! }
 //! # }
 //! ```
 //!
-//! To list all FOU listeners, [FouHandle::get_all] turns every listener of
-//! the kernel reply into a [FouConfig]:
+//! To list all FOU listeners, [FouHandle::show] takes no filter and turns
+//! every listener of the kernel reply into a [FouConfig]:
 //!
 //! ```no_run
 //! # #[cfg(feature = "tokio_socket")]
-//! # fn list_example() {
+//! # fn show_example() {
 //! async fn show_fou_listeners() -> Result<(), Box<dyn std::error::Error>> {
 //!     let (conn, handle, _) = nl_fou::new_connection()?;
 //!     tokio::spawn(conn);
 //!
-//!     for listener in handle.get_all().await? {
+//!     for listener in handle.show().await? {
 //!         println!("{listener:?}");
 //!     }
 //!     Ok(())
@@ -41,7 +41,6 @@
 //! # }
 //! ```
 //!
-//! To get one FOU listener, supply the full listener key to [FouHandle::get].
 //! To delete a FOU listener, its local port, address family, addresses, peer
 //! port and interface index identify it; [FouConfig::new] sets the defaults
 //! of `ip fou del`:
@@ -61,8 +60,8 @@
 //! # }
 //! ```
 //!
-//! A [FouConfig] which [FouHandle::get_all] returned describes a modeled
-//! listener of the kernel, [FouHandle::add] accepts it again. Use
+//! A [FouConfig] which [FouHandle::show] returned describes a modeled
+//! listener of the kernel, [FouHandle::apply] accepts it again. Use
 //! [FouHandle::request] when unmodeled attributes must be retained.
 
 mod config;

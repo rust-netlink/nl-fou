@@ -10,7 +10,7 @@ async fn main() {
 
     let argv: Vec<String> = args().collect();
     if argv.len() < 2 {
-        eprintln!("Usage: add_fou_listener <port>");
+        eprintln!("Usage: apply_fou_listener <port>");
         return;
     }
     let port: u16 = argv[1].parse().expect("invalid port");
@@ -19,10 +19,10 @@ async fn main() {
 
     let (connection, handle, _) = nl_fou::new_connection().unwrap();
     tokio::spawn(connection);
-    handle.add(&config).await.unwrap();
+    handle.apply(&config).await.unwrap();
 
-    println!("Added listener {config:?}");
-    for listener in handle.get_all().await.unwrap() {
+    println!("Applied listener {config:?}");
+    for listener in handle.show().await.unwrap() {
         println!("{listener:?}");
     }
 }

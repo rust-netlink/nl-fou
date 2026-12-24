@@ -2,17 +2,15 @@
 
 ## API design decisions
 
-- [ ] Split request, selector, and listener models. Replace `FouConfig`'s
-  optional fields at API boundaries with typed add, lookup/delete selector,
-  and parsed listener types, and encode mode as
-  `Direct(FouIpProtocol) | Gue`. This requires choosing type names and a
-  breaking-change release.
+- [x] Use one shared `FouConfig` manifest with public, non-exhaustive
+  properties. `apply()` uses the full configuration, `show()` lists every
+  listener without a filter, and `delete()` uses the listener key properties.
 - [x] Parsed-dump fidelity: `TryFrom<FouMessage>` validates the modeled
   configuration as an add request and discards unmodeled attributes. The raw
   request API remains the lossless interface.
 - [x] Missing-listener semantics: kernel `ESRCH` is classified as
   `ErrorKind::NotFound` while retaining the errno and netlink request.
-- [ ] Evaluate operation-specific request objects. Compare add, get, and
+- [ ] Evaluate operation-specific request objects. Compare apply, show, and
   delete request structs with `.execute()` against the current direct async
   methods; adopt them only if synchronous validation and wire parity justify
   the extra API surface.
@@ -32,6 +30,6 @@
   `async_io_socket`, `--all-targets`, Clippy, and documentation tests, plus a
   privileged Linux job for the ignored kernel tests.
 - [ ] Prepare the next breaking release. Choose the version, likely `0.2.0`,
-  and update `CHANGELOG` for structured errors, shared handles, targeted
-  get, the raw request signature, stricter config validation, dependency
-  re-exports, and the feature rename.
+  and update `CHANGELOG` for structured errors, shared handles, the
+  `show()`/`apply()` API, the raw request signature, stricter config
+  validation, dependency re-exports, and the feature rename.
