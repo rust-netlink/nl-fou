@@ -39,58 +39,67 @@ impl FouHandle {
         Self::from(handle)
     }
 
-    /// Add the FOU listener defined by `config`.
+    /// Create or reconcile the FOU listener described by `config`.
     ///
-    /// The kernel rejects the request with `EALREADY` when a listener which
-    /// holds the same local port, address family, addresses, peer port and
-    /// interface index exists; delete it first to replace it.
-    pub async fn add(&self, config: &FouConfig) -> Result<(), FouError> {
-        self.do_request(config.build(FouCmd::Add)?).await
+    /// If no listener with the same key exists, it is added. If a listener
+    /// with the same key and the same modeled configuration exists, this is
+    /// a no-op. If the modeled configuration differs, the listener is
+    /// deleted and added again.
+    ///
+    /// Replacement is not atomic and `apply()` is not cancellation-safe:
+    /// delete and add are separate netlink requests, so the listener is
+    /// briefly absent and a failure or cancellation between them leaves it
+    /// absent.
+    ///
+    /// The configuration is validated as `ip fou add` does: a direct
+    /// listener needs `ipproto`, a GUE listener must not set it, and a peer
+    /// address and a peer port come in pairs.
+    pub async fn apply(&self, config: &FouConfig) -> Result<(), FouError> {
+        let message = config.build(FouCmd::Add)?;
+        match self.do_request(message.clone()).await {
+            Ok(()) => Ok(()),
+            Err(err) if is_already_exists(&err) => {
+                let current = match self.get_exact(config).await {
+                    Ok(current) => current,
+                    // The listener disappeared between add and get, retry
+                    // the add instead of reporting a stale duplicate.
+                    Err(err) if err.kind() == ErrorKind::NotFound => {
+                        return self.do_request(message).await;
+                    }
+                    Err(err) => return Err(err),
+                };
+                if matches_desired_message(&current, &message)? {
+                    return Ok(());
+                }
+                match self.do_request(config.build(FouCmd::Del)?).await {
+                    Ok(()) => (),
+                    // The listener disappeared before the delete.
+                    Err(err) if err.kind() == ErrorKind::NotFound => (),
+                    Err(err) => return Err(err),
+                }
+                self.do_request(message).await
+            }
+            Err(err) => Err(err),
+        }
     }
 
-    /// Delete the FOU listener defined by `config`.
+    /// Delete the FOU listener selected by `config`.
     ///
-    /// The listener is identified by its local port, address family, local
-    /// and peer addresses, peer port and interface index. Deleting a
-    /// listener which does not exist fails with [ErrorKind::NotFound].
+    /// Only the listener key fields are used: local port, address family,
+    /// local and peer addresses, peer port and interface index. The
+    /// encapsulation type, IP protocol and `remcsum_nopartial` are ignored.
+    /// Deleting a listener which does not exist fails with
+    /// [ErrorKind::NotFound].
     pub async fn delete(&self, config: &FouConfig) -> Result<(), FouError> {
         self.do_request(config.build(FouCmd::Del)?).await
     }
 
-    /// Get the FOU listener selected by `config`.
-    ///
-    /// The kernel compares the local port, address family, local and peer
-    /// addresses, peer port and interface index. The encapsulation type and
-    /// IP protocol do not participate in the comparison. A missing listener
-    /// is reported with [ErrorKind::NotFound] from the kernel `ESRCH` error.
-    pub async fn get(&self, config: &FouConfig) -> Result<FouConfig, FouError> {
-        let message = config.build(FouCmd::Get)?;
-        let mut stream =
-            self.execute(NLM_F_REQUEST | NLM_F_ACK, message).await?;
-
-        let mut listeners = Vec::new();
-        while let Some(reply) = stream.next().await {
-            listeners.push(reply?);
-        }
-        match listeners.len() {
-            0 => Err(FouError::new(
-                ErrorKind::Bug,
-                "received no reply for a targeted FOU get",
-            )),
-            1 => Ok(FouConfig::try_from(listeners.remove(0))?),
-            count => Err(FouError::new(
-                ErrorKind::Bug,
-                format!("received {count} replies for a targeted FOU get"),
-            )),
-        }
-    }
-
-    /// Dump all FOU listeners of the current network namespace.
+    /// List every FOU listener of the current network namespace.
     ///
     /// Every listener is parsed into a [FouConfig] containing the modeled
-    /// attributes. Unmodeled attributes are available through
-    /// [FouHandle::request].
-    pub async fn get_all(&self) -> Result<Vec<FouConfig>, FouError> {
+    /// attributes. Unmodeled attributes are discarded, use
+    /// [FouHandle::request] for a lossless low-level reply.
+    pub async fn show(&self) -> Result<Vec<FouConfig>, FouError> {
         let message = FouMessage::new(FouCmd::Get);
         let mut stream =
             self.execute(NLM_F_REQUEST | NLM_F_DUMP, message).await?;
@@ -137,6 +146,31 @@ impl FouHandle {
             })
     }
 
+    async fn get_exact(
+        &self,
+        config: &FouConfig,
+    ) -> Result<FouConfig, FouError> {
+        let message = config.build(FouCmd::Get)?;
+        let mut stream =
+            self.execute(NLM_F_REQUEST | NLM_F_ACK, message).await?;
+
+        let mut listeners = Vec::new();
+        while let Some(reply) = stream.next().await {
+            listeners.push(reply?);
+        }
+        match listeners.len() {
+            0 => Err(FouError::new(
+                ErrorKind::Bug,
+                "received no reply for a targeted FOU get",
+            )),
+            1 => Ok(FouConfig::try_from(listeners.remove(0))?),
+            count => Err(FouError::new(
+                ErrorKind::Bug,
+                format!("received {count} replies for a targeted FOU get"),
+            )),
+        }
+    }
+
     async fn execute(
         &self,
         nl_header_flags: u16,
@@ -165,6 +199,17 @@ impl FouHandle {
         }
         Ok(())
     }
+}
+
+fn is_already_exists(err: &FouError) -> bool {
+    err.raw_os_error() == Some(libc::EALREADY)
+}
+
+fn matches_desired_message(
+    current: &FouConfig,
+    desired: &FouMessage,
+) -> Result<bool, FouError> {
+    Ok(FouConfig::try_from(desired.clone())? == *current)
 }
 
 fn parse_nl_msg_stream(
@@ -222,7 +267,7 @@ fn parse_nl_msg_stream(
 mod tests {
     use futures_util::stream;
     use netlink_packet_core::{DoneMessage, ErrorMessage, NetlinkHeader};
-    use netlink_packet_fou::FouAttribute;
+    use netlink_packet_fou::{FouAttribute, IpProtocol};
 
     use super::*;
 
@@ -312,6 +357,53 @@ mod tests {
         assert_eq!(replies.len(), 1);
         let err = replies[0].as_ref().expect_err("expected an error");
         assert_eq!(err.kind(), crate::ErrorKind::RequestFailed);
+    }
+
+    #[test]
+    fn apply_comparison_normalizes_defaults() {
+        let desired = FouConfig::direct(5555, IpProtocol::Udp);
+        let message = desired.build(FouCmd::Add).unwrap();
+        let current = FouConfig::try_from(message.clone()).unwrap();
+
+        assert!(matches_desired_message(&current, &message).unwrap());
+    }
+
+    #[test]
+    fn apply_comparison_detects_encapsulation_change() {
+        let current = FouConfig::try_from(
+            FouConfig::direct(5555, IpProtocol::Udp)
+                .build(FouCmd::Add)
+                .unwrap(),
+        )
+        .unwrap();
+        let desired = FouConfig::gue(5555).build(FouCmd::Add).unwrap();
+
+        assert!(!matches_desired_message(&current, &desired).unwrap());
+    }
+
+    #[test]
+    fn apply_comparison_detects_remcsum_change() {
+        let current = FouConfig::try_from(
+            FouConfig::direct(5555, IpProtocol::Udp)
+                .build(FouCmd::Add)
+                .unwrap(),
+        )
+        .unwrap();
+        let desired = FouConfig::direct(5555, IpProtocol::Udp)
+            .remcsum_nopartial(true)
+            .build(FouCmd::Add)
+            .unwrap();
+
+        assert!(!matches_desired_message(&current, &desired).unwrap());
+    }
+
+    #[test]
+    fn already_exists_is_detected() {
+        let mut error = ErrorMessage::default();
+        error.code = -libc::EALREADY;
+        let err = FouError::from_netlink_error(error, None);
+
+        assert!(is_already_exists(&err));
     }
 
     #[tokio::test]

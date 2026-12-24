@@ -12,10 +12,9 @@ async fn shared_handle_operations_compile(
     handle: &FouHandle,
     config: &FouConfig,
 ) {
-    let _ = handle.add(config).await;
+    let _ = handle.apply(config).await;
     let _ = handle.delete(config).await;
-    let _ = handle.get(config).await;
-    let _ = handle.get_all().await;
+    let _ = handle.show().await;
 
     let message = packet_core::NetlinkMessage::from(
         packet_generic::GenlMessage::from_payload(packet_fou::FouMessage::new(
@@ -72,6 +71,31 @@ fn reachable_public_types_are_nameable() {
 fn fou_config_parses_with_try_from() {
     let message = FouMessage::new(FouCmd::Get);
     let _: Result<FouConfig, FouError> = FouConfig::try_from(message);
+}
+
+#[test]
+fn fou_config_properties_are_public() {
+    let mut config = FouConfig::direct(5555, IpProtocol::Udp);
+
+    config.port = Some(5556);
+    config.family = Some(FouAddressFamily::Ipv6);
+    config.encap = Some(FouEncapType::Gue);
+    config.ipproto = None;
+    config.local = None;
+    config.peer = None;
+    config.peer_port = None;
+    config.remcsum_nopartial = true;
+    config.ifindex = None;
+
+    assert_eq!(config.port, Some(5556));
+    assert_eq!(config.family, Some(FouAddressFamily::Ipv6));
+    assert_eq!(config.encap, Some(FouEncapType::Gue));
+    assert_eq!(config.ipproto, None);
+    assert_eq!(config.local, None);
+    assert_eq!(config.peer, None);
+    assert_eq!(config.peer_port, None);
+    assert!(config.remcsum_nopartial);
+    assert_eq!(config.ifindex, None);
 }
 
 #[test]

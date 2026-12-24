@@ -39,9 +39,9 @@ pretty_assertions = "1.4.1"
 tokio = { version = "1.9.0", features = ["macros", "rt-multi-thread"] }
 
 [[example]]
-name = "add_fou_listener"
+name = "apply_fou_listener"
 required-features = ["tokio_socket"]
 
 [[example]]
-name = "get_fou_listeners"
+name = "show_fou_listeners"
 required-features = ["tokio_socket"]
