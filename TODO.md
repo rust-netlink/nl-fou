@@ -12,9 +12,8 @@
   `FouConfig::from()` still drops unmodeled `FouAttribute::Other`. Choose
   between retaining raw attributes, fallible parsing, or keeping the raw
   request API as the only lossless interface.
-- [ ] Decide missing-listener semantics for `FouHandle::get()`. It currently
-  returns structured `NetlinkError` for kernel `ESRCH`. Evaluate normalizing
-  misses to `Ok(None)` or `ErrorKind::NotFound`.
+- [x] Missing-listener semantics: kernel `ESRCH` is classified as
+  `ErrorKind::NotFound` while retaining the errno and netlink request.
 - [ ] Evaluate operation-specific request objects. Compare add, get, and
   delete request structs with `.execute()` against the current direct async
   methods; adopt them only if synchronous validation and wire parity justify
