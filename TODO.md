@@ -7,11 +7,9 @@
   and parsed listener types, and encode mode as
   `Direct(FouIpProtocol) | Gue`. This requires choosing type names and a
   breaking-change release.
-- [ ] Decide parsed-dump fidelity. Standard fields round-trip, including
-  zero-address presence needed by `ifindex` or peer port, but
-  `FouConfig::from()` still drops unmodeled `FouAttribute::Other`. Choose
-  between retaining raw attributes, fallible parsing, or keeping the raw
-  request API as the only lossless interface.
+- [x] Parsed-dump fidelity: `TryFrom<FouMessage>` validates the modeled
+  configuration as an add request and discards unmodeled attributes. The raw
+  request API remains the lossless interface.
 - [x] Missing-listener semantics: kernel `ESRCH` is classified as
   `ErrorKind::NotFound` while retaining the errno and netlink request.
 - [ ] Evaluate operation-specific request objects. Compare add, get, and

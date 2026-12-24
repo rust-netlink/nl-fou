@@ -17,6 +17,9 @@ use crate::FouError;
 /// presence is retained when it is required to identify a listener. Use
 /// [`FouConfig::build`] to turn the configuration back into a
 /// [`FouMessage`].
+///
+/// [`TryFrom<FouMessage>`] discards attributes which are not modeled here and
+/// validates that the parsed configuration can be added again.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct FouConfig {
@@ -267,8 +270,10 @@ impl FouConfig {
     }
 }
 
-impl From<FouMessage> for FouConfig {
-    fn from(msg: FouMessage) -> Self {
+impl TryFrom<FouMessage> for FouConfig {
+    type Error = FouError;
+
+    fn try_from(msg: FouMessage) -> Result<Self, Self::Error> {
         let mut ret = Self::default();
         let mut local = None;
         let mut peer = None;
@@ -291,6 +296,8 @@ impl From<FouMessage> for FouConfig {
                 FouAttribute::PeerPort(v) if v != 0 => ret.peer_port = Some(v),
                 FouAttribute::IfIndex(v) if v != 0 => ret.ifindex = Some(v),
                 FouAttribute::PeerPort(_) | FouAttribute::IfIndex(_) => (),
+                // Unmodeled attributes are intentionally discarded. Use
+                // `FouHandle::request()` for a lossless low-level reply.
                 _ => {
                     log::debug!("Unsupported FouAttribute {attr:?}");
                 }
@@ -305,7 +312,10 @@ impl From<FouMessage> for FouConfig {
         if ret.encap == Some(FouEncapType::Gue) {
             ret.ipproto = None;
         }
-        ret
+        // A modeled listener must be valid as an add request so that a
+        // configuration returned by a dump can be applied again.
+        ret.build(FouCmd::Add)?;
+        Ok(ret)
     }
 }
 
@@ -317,6 +327,7 @@ fn invalid_input(msg: impl Into<String>) -> FouError {
 mod tests {
     use std::net::{Ipv4Addr, Ipv6Addr};
 
+    use netlink_packet_core::DefaultNla;
     use netlink_packet_fou::IpProtocol;
     use pretty_assertions::assert_eq;
 
@@ -576,8 +587,72 @@ mod tests {
     }
 
     #[test]
+    fn try_from_rejects_incomplete_message() {
+        let err = FouConfig::try_from(FouMessage::new(FouCmd::Get))
+            .expect_err("a message without attributes is not a listener");
+
+        assert_eq!(err.kind(), crate::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn try_from_rejects_unknown_encapsulation() {
+        let message = FouMessage::from_parts(
+            FouCmd::Get,
+            vec![
+                FouAttribute::Port(5555),
+                FouAttribute::Family(FouAddressFamily::Ipv4),
+                FouAttribute::EncapType(FouEncapType::Other(99)),
+                FouAttribute::IpProtocol(udp_protocol()),
+            ],
+        );
+        let err = FouConfig::try_from(message)
+            .expect_err("unknown encapsulation is not replayable");
+
+        assert_eq!(err.kind(), crate::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn try_from_rejects_direct_without_protocol() {
+        let message = FouMessage::from_parts(
+            FouCmd::Get,
+            vec![
+                FouAttribute::Port(5555),
+                FouAttribute::Family(FouAddressFamily::Ipv4),
+                FouAttribute::EncapType(FouEncapType::Direct),
+            ],
+        );
+        let err = FouConfig::try_from(message)
+            .expect_err("direct FOU requires a protocol");
+
+        assert_eq!(err.kind(), crate::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn try_from_discards_unknown_attributes() {
+        let config = FouConfig::try_from(FouMessage::from_parts(
+            FouCmd::Get,
+            vec![
+                FouAttribute::Port(5555),
+                FouAttribute::Family(FouAddressFamily::Ipv4),
+                FouAttribute::EncapType(FouEncapType::Direct),
+                FouAttribute::IpProtocol(udp_protocol()),
+                FouAttribute::Other(DefaultNla::new(99, vec![1, 2, 3])),
+            ],
+        ))
+        .expect("unknown attributes should be discarded");
+
+        let rebuilt = config.build(FouCmd::Add).unwrap();
+        assert!(
+            !rebuilt
+                .attributes
+                .iter()
+                .any(|attr| matches!(attr, FouAttribute::Other(_)))
+        );
+    }
+
+    #[test]
     fn parse_message() {
-        let config = FouConfig::from(FouMessage::from_parts(
+        let config = FouConfig::try_from(FouMessage::from_parts(
             FouCmd::Get,
             vec![
                 FouAttribute::Port(5555),
@@ -590,7 +665,8 @@ mod tests {
                 FouAttribute::PeerPort(6666),
                 FouAttribute::IfIndex(3),
             ],
-        ));
+        ))
+        .expect("message should parse");
 
         assert_eq!(
             config,
@@ -612,7 +688,7 @@ mod tests {
     fn parse_gue_dump_hides_unset_properties() {
         // The kernel reports these attributes for every listener of a dump,
         // for a GUE listener they hold an unset value.
-        let config = FouConfig::from(FouMessage::from_parts(
+        let config = FouConfig::try_from(FouMessage::from_parts(
             FouCmd::Get,
             vec![
                 FouAttribute::Family(FouAddressFamily::Ipv4),
@@ -624,7 +700,8 @@ mod tests {
                 FouAttribute::LocalV4(Ipv4Addr::UNSPECIFIED),
                 FouAttribute::PeerV4(Ipv4Addr::UNSPECIFIED),
             ],
-        ));
+        ))
+        .expect("message should parse");
 
         assert_eq!(
             config,
@@ -639,7 +716,7 @@ mod tests {
 
     #[test]
     fn parse_preserves_unspecified_local_with_ifindex() {
-        let config = FouConfig::from(FouMessage::from_parts(
+        let config = FouConfig::try_from(FouMessage::from_parts(
             FouCmd::Get,
             vec![
                 FouAttribute::Port(5555),
@@ -651,7 +728,8 @@ mod tests {
                 FouAttribute::PeerPort(0),
                 FouAttribute::IfIndex(3),
             ],
-        ));
+        ))
+        .expect("message should parse");
 
         assert_eq!(
             config,
@@ -678,7 +756,7 @@ mod tests {
 
     #[test]
     fn parse_preserves_unspecified_peer_with_port() {
-        let config = FouConfig::from(FouMessage::from_parts(
+        let config = FouConfig::try_from(FouMessage::from_parts(
             FouCmd::Get,
             vec![
                 FouAttribute::Port(5555),
@@ -690,7 +768,8 @@ mod tests {
                 FouAttribute::PeerPort(6666),
                 FouAttribute::IfIndex(0),
             ],
-        ));
+        ))
+        .expect("message should parse");
 
         assert_eq!(config.local, None);
         assert_eq!(config.peer, Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED)));
@@ -717,7 +796,8 @@ mod tests {
                 FouAttribute::IpProtocol(protocol),
             ],
         );
-        let config = FouConfig::from(message.clone());
+        let config =
+            FouConfig::try_from(message.clone()).expect("message should parse");
         assert_eq!(config.ipproto, Some(protocol));
         let rebuilt = config.build(FouCmd::Add).unwrap();
         assert_eq!(rebuilt.cmd, FouCmd::Add);
@@ -739,7 +819,10 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            FouConfig::from(message.clone()).build(FouCmd::Add).unwrap(),
+            FouConfig::try_from(message.clone())
+                .expect("message should parse")
+                .build(FouCmd::Add)
+                .unwrap(),
             message
         );
     }
