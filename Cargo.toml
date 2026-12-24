@@ -20,9 +20,7 @@ crate-type = ["lib"]
 [features]
 default = ["tokio_socket"]
 tokio_socket = ["netlink-proto/tokio_socket"]
-async_io = ["netlink-proto/async_io_socket"]
-# Backward-compatible alias for the previous feature name.
-async_io_socket = ["async_io"]
+async_io_socket = ["netlink-proto/async_io_socket"]
 
 [dependencies]
 futures-util = "0.3.11"

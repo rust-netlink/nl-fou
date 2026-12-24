@@ -11,7 +11,7 @@ use crate::{FouError, FouHandle};
 /// Returns the connection future, a [`FouHandle`] for sending requests, and
 /// the stream of unsolicited messages. Spawn or await the connection future
 /// for requests to be processed.
-#[cfg(feature = "tokio_socket")]
+#[cfg(any(feature = "tokio_socket", feature = "async_io_socket"))]
 #[allow(clippy::type_complexity)]
 pub fn new_connection() -> Result<
     (

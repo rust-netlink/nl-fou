@@ -25,9 +25,6 @@
 - [ ] Evaluate generic-netlink family cache invalidation. Reloading the
   `fou` module can stale the cached family ID; consider exposing clear and
   invalidate methods as other netlink crates do.
-- [ ] Decide the `async_io_socket` compatibility window. The standard
-  feature is now `async_io`; keep the alias until a documented breaking
-  release or deprecate it explicitly.
 
 ## Validation and release
 
@@ -35,8 +32,8 @@
   but there is no example that selects a runtime and socket type for
   `new_connection_with_socket()`.
 - [ ] Add a CI matrix covering default features, no default features,
-  `async_io`, `async_io_socket`, `--all-targets`, Clippy, and documentation
-  tests, plus a privileged Linux job for the ignored kernel tests.
+  `async_io_socket`, `--all-targets`, Clippy, and documentation tests, plus a
+  privileged Linux job for the ignored kernel tests.
 - [ ] Prepare the next breaking release. Choose the version, likely `0.2.0`,
   and update `CHANGELOG` for structured errors, shared handles, targeted
   get, the raw request signature, stricter config validation, dependency
