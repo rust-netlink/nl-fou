@@ -28,6 +28,7 @@ pub enum ErrorKind {
     IoError,
     /// Invalid input from the caller, e.g. missing required property.
     InvalidInput,
+    /// The requested object does not exist.
     NotFound,
 }
 
@@ -273,8 +274,14 @@ impl FouError {
         }
     }
 
-    fn kind_for_errno(_errno: Option<i32>) -> ErrorKind {
-        ErrorKind::NetlinkError
+    fn kind_for_errno(errno: Option<i32>) -> ErrorKind {
+        // The kernel reports a missing FOU listener with ESRCH from the
+        // targeted get and delete operations.
+        if errno == Some(libc::ESRCH) {
+            ErrorKind::NotFound
+        } else {
+            ErrorKind::NetlinkError
+        }
     }
 }
 
@@ -383,6 +390,18 @@ mod tests {
         assert_eq!(err.kind, ErrorKind::EncodeError);
         assert!(err.msg.contains("Failed to encode netlink packet"));
         assert!(std::error::Error::source(&err).is_some());
+    }
+
+    #[test]
+    fn esrch_maps_to_not_found() {
+        let mut error = ErrorMessage::default();
+        error.code = -libc::ESRCH;
+        let request = request();
+        let err = FouError::from_netlink_error(error, Some(&request));
+
+        assert_eq!(err.kind, ErrorKind::NotFound);
+        assert_eq!(err.raw_os_error(), Some(libc::ESRCH));
+        assert_eq!(err.netlink_message(), Some(&request));
     }
 
     #[test]

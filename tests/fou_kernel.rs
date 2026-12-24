@@ -137,7 +137,7 @@ async fn add_get_delete() {
         .get(&direct_config(DIRECT_PORT))
         .await
         .expect_err("targeted get should fail after deletion");
-    assert_eq!(err.kind(), nl_fou::ErrorKind::NetlinkError);
+    assert_eq!(err.kind(), nl_fou::ErrorKind::NotFound);
     assert_eq!(err.raw_os_error(), Some(3)); // ESRCH
     assert!(err.netlink_message().is_some());
 }

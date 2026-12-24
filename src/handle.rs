@@ -52,7 +52,7 @@ impl FouHandle {
     ///
     /// The listener is identified by its local port, address family, local
     /// and peer addresses, peer port and interface index. Deleting a
-    /// listener which does not exist fails.
+    /// listener which does not exist fails with [ErrorKind::NotFound].
     pub async fn delete(&self, config: &FouConfig) -> Result<(), FouError> {
         self.do_request(config.build(FouCmd::Del)?).await
     }
@@ -62,7 +62,7 @@ impl FouHandle {
     /// The kernel compares the local port, address family, local and peer
     /// addresses, peer port and interface index. The encapsulation type and
     /// IP protocol do not participate in the comparison. A missing listener
-    /// is reported as a netlink `ESRCH` error.
+    /// is reported with [ErrorKind::NotFound] from the kernel `ESRCH` error.
     pub async fn get(&self, config: &FouConfig) -> Result<FouConfig, FouError> {
         let message = config.build(FouCmd::Get)?;
         let mut stream =
