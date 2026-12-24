@@ -3,9 +3,9 @@
 ## Features
 
 - The default `tokio_socket` feature provides `new_connection()` using Tokio.
-- Disable default features and enable `async_io` to support other async
-  runtimes through `new_connection_with_socket()`. The previous
-  `async_io_socket` feature name remains available as a compatibility alias.
+- Disable default features and enable `async_io_socket` to provide
+  `new_connection()` using the `async-io` socket. Use
+  `new_connection_with_socket()` for a custom socket or runtime.
 
 ## To add a FOU listener
 

@@ -77,7 +77,7 @@ fn complete_config_builders_are_public() {
     assert!(gue.build(FouCmd::Add).is_ok());
 }
 
-#[cfg(feature = "tokio_socket")]
+#[cfg(any(feature = "tokio_socket", feature = "async_io_socket"))]
 #[test]
 fn connection_constructor_uses_fou_error() {
     let _: fn() -> Result<_, FouError> = nl_fou::new_connection;

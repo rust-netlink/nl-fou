@@ -83,7 +83,7 @@ pub use netlink_packet_generic as packet_generic;
 pub use netlink_proto as proto;
 pub use netlink_proto::sys;
 
-#[cfg(feature = "tokio_socket")]
+#[cfg(any(feature = "tokio_socket", feature = "async_io_socket"))]
 pub use self::connection::new_connection;
 pub use self::{
     config::FouConfig,
