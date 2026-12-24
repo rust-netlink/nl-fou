@@ -47,82 +47,37 @@ impl Display for ErrorKind {
 }
 
 /// Error returned by FOU connection and request operations.
+///
+/// `kind` and `msg` are the stable public view of the error. Other details,
+/// such as the errno and the netlink message, are available through
+/// [FouError::raw_os_error] and [FouError::netlink_message].
+///
+/// This struct is `#[non_exhaustive]`, it can not be built with a struct
+/// literal outside of this crate. Use [FouError::new] or
+/// [FouError::invalid_input] instead.
 #[derive(Debug)]
 #[non_exhaustive]
-pub enum FouError {
-    /// A reply carried a payload which is not valid for this request.
-    UnexpectedMessage(NetlinkMessage<GenlMessage<FouMessage>>),
-    /// The kernel reported an error for a request.
-    NetlinkError {
-        error: ErrorMessage,
-        /// Structured request which triggered the error.
-        request: Option<Box<NetlinkMessage<GenlMessage<FouMessage>>>>,
-    },
-    /// A dump ended with a non-zero status code.
-    NetlinkDumpError {
-        code: i32,
-        /// Structured request which triggered the error.
-        request: Option<Box<NetlinkMessage<GenlMessage<FouMessage>>>>,
-    },
-    RequestFailed(String),
-    DecodeFailed(DecodeError),
-    EncodeFailed(EncodeError),
-    IoError(io::Error),
-    InvalidInput(String),
-    NotFound(String),
-    Bug(String),
+pub struct FouError {
+    /// The kind of this error.
+    pub kind: ErrorKind,
+    /// Human-readable error message.
+    pub msg: String,
+    errno: Option<i32>,
+    netlink_msg: Option<Box<NetlinkMessage<GenlMessage<FouMessage>>>>,
+    source: Option<Box<dyn std::error::Error + Send + Sync>>,
 }
 
 impl Display for FouError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnexpectedMessage(message) => {
-                write!(f, "Received an unexpected message {message:?}")
-            }
-            Self::NetlinkError { error, request } => {
-                write!(f, "Received a netlink error message {error}")?;
-                if let Some(request) = request {
-                    write!(f, ", request: {request:?}")?;
-                }
-                Ok(())
-            }
-            Self::NetlinkDumpError { code, request } => {
-                write!(
-                    f,
-                    "Netlink dump failed: {}",
-                    io::Error::from_raw_os_error(-code)
-                )?;
-                if let Some(request) = request {
-                    write!(f, ", request: {request:?}")?;
-                }
-                Ok(())
-            }
-            Self::RequestFailed(msg) => {
-                write!(f, "A netlink request failed: {msg}")
-            }
-            Self::DecodeFailed(err) => {
-                write!(f, "Failed to decode netlink packet: {err}")
-            }
-            Self::EncodeFailed(err) => {
-                write!(f, "Failed to encode netlink packet: {err}")
-            }
-            Self::IoError(err) => write!(f, "Netlink I/O failed: {err}"),
-            Self::InvalidInput(msg) => write!(f, "Invalid input: {msg}"),
-            Self::NotFound(msg) => write!(f, "Not found: {msg}"),
-            Self::Bug(msg) => write!(f, "A bug in this crate: {msg}"),
-        }
+        write!(f, "{}: {}", self.kind, self.msg)
     }
 }
 
 impl std::error::Error for FouError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::NetlinkError { error, .. } => Some(error),
-            Self::DecodeFailed(err) => Some(err),
-            Self::EncodeFailed(err) => Some(err),
-            Self::IoError(err) => Some(err),
-            _ => None,
-        }
+        self.source
+            .as_deref()
+            .map(|err| err as &(dyn std::error::Error + 'static))
     }
 }
 
@@ -134,65 +89,59 @@ impl From<GenetlinkError> for FouError {
 
 impl From<io::Error> for FouError {
     fn from(err: io::Error) -> Self {
-        Self::IoError(err)
+        Self::from_io_error(err, None)
     }
 }
 
 impl From<DecodeError> for FouError {
     fn from(err: DecodeError) -> Self {
-        Self::DecodeFailed(err)
+        Self::from_decode_error(err, None)
     }
 }
 
 impl From<EncodeError> for FouError {
     fn from(err: EncodeError) -> Self {
-        Self::EncodeFailed(err)
+        Self::from_encode_error(err, None)
     }
 }
 
 impl FouError {
-    pub fn kind(&self) -> ErrorKind {
-        match self {
-            Self::UnexpectedMessage(_) => ErrorKind::Bug,
-            Self::NetlinkError { .. } | Self::NetlinkDumpError { .. } => {
-                ErrorKind::NetlinkError
-            }
-            Self::RequestFailed(_) => ErrorKind::RequestFailed,
-            Self::DecodeFailed(_) => ErrorKind::DecodeError,
-            Self::EncodeFailed(_) => ErrorKind::EncodeError,
-            Self::IoError(_) => ErrorKind::IoError,
-            Self::InvalidInput(_) => ErrorKind::InvalidInput,
-            Self::NotFound(_) => ErrorKind::NotFound,
-            Self::Bug(_) => ErrorKind::Bug,
+    /// Create an error with the given kind and message.
+    pub fn new(kind: ErrorKind, msg: impl Into<String>) -> Self {
+        Self {
+            kind,
+            msg: msg.into(),
+            errno: None,
+            netlink_msg: None,
+            source: None,
         }
+    }
+
+    /// Return the kind of this error.
+    pub fn kind(&self) -> ErrorKind {
+        self.kind
+    }
+
+    /// Return the human-readable message of this error.
+    pub fn message(&self) -> &str {
+        &self.msg
     }
 
     /// Return the original OS error number when this error wraps one.
     pub fn raw_os_error(&self) -> Option<i32> {
-        match self {
-            Self::NetlinkError { error, .. } if error.code < 0 => {
-                Some(-error.code)
-            }
-            Self::NetlinkDumpError { code, .. } if *code < 0 => Some(-*code),
-            Self::IoError(err) => err.raw_os_error(),
-            _ => None,
-        }
+        self.errno
     }
 
     /// Return the attached netlink request or unexpected reply, when present.
     pub fn netlink_message(
         &self,
     ) -> Option<&NetlinkMessage<GenlMessage<FouMessage>>> {
-        match self {
-            Self::UnexpectedMessage(message) => Some(message),
-            Self::NetlinkError { request, .. }
-            | Self::NetlinkDumpError { request, .. } => request.as_deref(),
-            _ => None,
-        }
+        self.netlink_msg.as_deref()
     }
 
+    /// Create an invalid-input error from the given message.
     pub fn invalid_input(msg: impl Into<String>) -> Self {
-        Self::InvalidInput(msg.into())
+        Self::new(ErrorKind::InvalidInput, msg)
     }
 
     pub(crate) fn from_genetlink_error(
@@ -203,24 +152,37 @@ impl FouError {
             GenetlinkError::NetlinkError(err) => {
                 Self::from_netlink_error(err, request)
             }
-            GenetlinkError::DecodeError(err) => Self::DecodeFailed(err),
-            GenetlinkError::EncodeError(err) => Self::EncodeFailed(err),
+            GenetlinkError::DecodeError(err) => {
+                Self::from_decode_error(err, request)
+            }
+            GenetlinkError::EncodeError(err) => {
+                Self::from_encode_error(err, request)
+            }
             GenetlinkError::ProtocolError(NetlinkProtoError::SocketIo(err)) => {
-                Self::IoError(err)
+                Self::from_io_error(err, request)
             }
             GenetlinkError::ProtocolError(NetlinkProtoError::Decode(err)) => {
-                Self::DecodeFailed(err)
+                Self::from_decode_error(err, request)
             }
             GenetlinkError::ProtocolError(NetlinkProtoError::Encode(err)) => {
-                Self::EncodeFailed(err)
+                Self::from_encode_error(err, request)
             }
-            GenetlinkError::MulticastGroupNotFound { family, group } => {
-                Self::NotFound(format!(
-                    "multicast group '{group}' of generic netlink family \
-                     '{family}'"
-                ))
+            err => {
+                let kind = match &err {
+                    GenetlinkError::MulticastGroupNotFound { .. } => {
+                        ErrorKind::NotFound
+                    }
+                    _ => ErrorKind::RequestFailed,
+                };
+                let msg = err.to_string();
+                Self {
+                    kind,
+                    msg,
+                    errno: None,
+                    netlink_msg: request.cloned().map(Box::new),
+                    source: Some(Box::new(err)),
+                }
             }
-            err => Self::RequestFailed(err.to_string()),
         }
     }
 
@@ -228,10 +190,15 @@ impl FouError {
         mut err: ErrorMessage,
         request: Option<&NetlinkMessage<GenlMessage<FouMessage>>>,
     ) -> Self {
+        let errno = (err.code < 0).then_some(-err.code);
+        let msg = format!("Netlink error: {err}");
         err.original_request.clear();
-        Self::NetlinkError {
-            error: err,
-            request: request.cloned().map(Box::new),
+        Self {
+            kind: Self::kind_for_errno(errno),
+            msg,
+            errno,
+            netlink_msg: request.cloned().map(Box::new),
+            source: Some(Box::new(err)),
         }
     }
 
@@ -239,16 +206,75 @@ impl FouError {
         code: i32,
         request: Option<&NetlinkMessage<GenlMessage<FouMessage>>>,
     ) -> Self {
-        Self::NetlinkDumpError {
-            code,
-            request: request.cloned().map(Box::new),
+        let errno = (code < 0).then_some(-code);
+        let err = io::Error::from_raw_os_error(-code);
+        let msg = format!("Netlink dump failed: {err}");
+        Self {
+            kind: Self::kind_for_errno(errno),
+            msg,
+            errno,
+            netlink_msg: request.cloned().map(Box::new),
+            source: Some(Box::new(err)),
         }
     }
 
     pub(crate) fn unexpected_message(
         message: NetlinkMessage<GenlMessage<FouMessage>>,
     ) -> Self {
-        Self::UnexpectedMessage(message)
+        let msg = format!("Received an unexpected message {message:?}");
+        Self {
+            kind: ErrorKind::Bug,
+            msg,
+            errno: None,
+            netlink_msg: Some(Box::new(message)),
+            source: None,
+        }
+    }
+
+    fn from_io_error(
+        err: io::Error,
+        request: Option<&NetlinkMessage<GenlMessage<FouMessage>>>,
+    ) -> Self {
+        let msg = format!("Netlink I/O failed: {err}");
+        Self {
+            kind: ErrorKind::IoError,
+            msg,
+            errno: err.raw_os_error(),
+            netlink_msg: request.cloned().map(Box::new),
+            source: Some(Box::new(err)),
+        }
+    }
+
+    fn from_decode_error(
+        err: DecodeError,
+        request: Option<&NetlinkMessage<GenlMessage<FouMessage>>>,
+    ) -> Self {
+        let msg = format!("Failed to decode netlink packet: {err}");
+        Self {
+            kind: ErrorKind::DecodeError,
+            msg,
+            errno: None,
+            netlink_msg: request.cloned().map(Box::new),
+            source: Some(Box::new(err)),
+        }
+    }
+
+    fn from_encode_error(
+        err: EncodeError,
+        request: Option<&NetlinkMessage<GenlMessage<FouMessage>>>,
+    ) -> Self {
+        let msg = format!("Failed to encode netlink packet: {err}");
+        Self {
+            kind: ErrorKind::EncodeError,
+            msg,
+            errno: None,
+            netlink_msg: request.cloned().map(Box::new),
+            source: Some(Box::new(err)),
+        }
+    }
+
+    fn kind_for_errno(_errno: Option<i32>) -> ErrorKind {
+        ErrorKind::NetlinkError
     }
 }
 
@@ -290,11 +316,14 @@ mod tests {
     }
 
     #[test]
-    fn invalid_input_reports_kind() {
+    fn invalid_input_reports_kind_and_message() {
         let err = FouError::invalid_input("missing port");
 
+        assert_eq!(err.kind, ErrorKind::InvalidInput);
         assert_eq!(err.kind(), ErrorKind::InvalidInput);
-        assert_eq!("Invalid input: missing port", err.to_string());
+        assert_eq!(err.msg, "missing port");
+        assert_eq!(err.message(), "missing port");
+        assert_eq!("invalid_input: missing port", err.to_string());
     }
 
     #[test]
@@ -304,19 +333,18 @@ mod tests {
         let request = request();
         let err = FouError::from_netlink_error(error, Some(&request));
 
-        assert_eq!(err.kind(), ErrorKind::NetlinkError);
+        assert_eq!(err.kind, ErrorKind::NetlinkError);
         assert_eq!(err.raw_os_error(), Some(114));
         assert_eq!(err.netlink_message(), Some(&request));
-        let FouError::NetlinkError {
-            error,
-            request: saved,
-        } = err
-        else {
-            panic!("expected a kernel error");
-        };
+        assert!(err.msg.contains("Netlink error"));
+
+        let source = std::error::Error::source(&err)
+            .expect("netlink error should expose its source");
+        let error = source
+            .downcast_ref::<ErrorMessage>()
+            .expect("source should be the netlink error message");
         assert_eq!(error.code, -114);
         assert!(error.original_request.is_empty());
-        assert_eq!(saved.as_deref(), Some(&request));
     }
 
     #[test]
@@ -325,10 +353,11 @@ mod tests {
             NetlinkProtoError::SocketIo(io::Error::from_raw_os_error(13)),
         ));
 
-        assert_eq!(err.kind(), ErrorKind::IoError);
+        assert_eq!(err.kind, ErrorKind::IoError);
         assert_eq!(err.raw_os_error(), Some(13));
         assert!(std::error::Error::source(&err).is_some());
-        assert!(err.to_string().contains("Permission denied"));
+        assert!(err.msg.contains("Permission denied"));
+        assert!(err.to_string().contains("io_error: "));
     }
 
     #[test]
@@ -336,11 +365,12 @@ mod tests {
         let decode = DecodeError::new(DecodeErrorKind::InvalidLength, "short");
         let err = FouError::from(GenetlinkError::DecodeError(decode.clone()));
 
-        assert_eq!(err.kind(), ErrorKind::DecodeError);
+        assert_eq!(err.kind, ErrorKind::DecodeError);
         assert_eq!(
-            err.to_string(),
+            err.msg,
             format!("Failed to decode netlink packet: {decode}")
         );
+        assert_eq!(err.to_string(), format!("decode_error: {}", err.msg));
         assert!(std::error::Error::source(&err).is_some());
     }
 
@@ -350,8 +380,8 @@ mod tests {
             EncodeError::too_large("attribute"),
         ));
 
-        assert_eq!(err.kind(), ErrorKind::EncodeError);
-        assert!(err.to_string().contains("Failed to encode netlink packet"));
+        assert_eq!(err.kind, ErrorKind::EncodeError);
+        assert!(err.msg.contains("Failed to encode netlink packet"));
         assert!(std::error::Error::source(&err).is_some());
     }
 
@@ -360,10 +390,11 @@ mod tests {
         let request = request();
         let err = FouError::netlink_dump_error(-19, Some(&request));
 
-        assert_eq!(err.kind(), ErrorKind::NetlinkError);
+        assert_eq!(err.kind, ErrorKind::NetlinkError);
         assert_eq!(err.raw_os_error(), Some(19));
         assert_eq!(err.netlink_message(), Some(&request));
-        assert!(err.to_string().contains("No such device"));
+        assert!(err.msg.contains("No such device"));
+        assert!(std::error::Error::source(&err).is_some());
     }
 
     #[test]
@@ -374,8 +405,9 @@ mod tests {
         );
         let err = FouError::unexpected_message(message.clone());
 
-        assert_eq!(err.kind(), ErrorKind::Bug);
+        assert_eq!(err.kind, ErrorKind::Bug);
         assert_eq!(err.netlink_message(), Some(&message));
+        assert!(err.msg.contains("unexpected message"));
     }
 
     #[test]
@@ -385,7 +417,8 @@ mod tests {
             group: "events".to_string(),
         });
 
-        assert_eq!(err.kind(), ErrorKind::NotFound);
+        assert_eq!(err.kind, ErrorKind::NotFound);
+        assert!(err.msg.contains("multicast group 'events'"));
     }
 
     #[test]
@@ -393,10 +426,9 @@ mod tests {
         let err = FouError::from(GenetlinkError::NoMessageReceived);
 
         assert!(err.netlink_message().is_none());
-        assert_eq!(
-            GenetlinkError::NoMessageReceived.to_string(),
-            err.to_string()
-                .trim_start_matches("A netlink request failed: ")
-        );
+        assert_eq!(err.kind, ErrorKind::RequestFailed);
+        assert_eq!(err.msg, "Desired netlink message type not received");
+        assert_eq!(err.to_string(), format!("request_failed: {}", err.msg));
+        assert!(std::error::Error::source(&err).is_some());
     }
 }

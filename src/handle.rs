@@ -11,7 +11,7 @@ use netlink_packet_fou::{FouCmd, FouMessage};
 use netlink_packet_generic::GenlMessage;
 use netlink_proto::ConnectionHandle;
 
-use crate::{FouConfig, FouError};
+use crate::{ErrorKind, FouConfig, FouError};
 
 /// A handle for issuing FOU generic-netlink requests.
 ///
@@ -73,14 +73,15 @@ impl FouHandle {
             listeners.push(reply?);
         }
         match listeners.len() {
-            0 => Err(FouError::NotFound(format!(
-                "FOU listener for port {}",
-                config.port.unwrap_or_default()
-            ))),
+            0 => Err(FouError::new(
+                ErrorKind::Bug,
+                "received no reply for a targeted FOU get",
+            )),
             1 => Ok(FouConfig::from(listeners.remove(0))),
-            count => Err(FouError::Bug(format!(
-                "received {count} replies for a targeted FOU get"
-            ))),
+            count => Err(FouError::new(
+                ErrorKind::Bug,
+                format!("received {count} replies for a targeted FOU get"),
+            )),
         }
     }
 
@@ -203,12 +204,10 @@ fn parse_nl_msg_stream(
                     NetlinkPayload::Noop => None,
                     // An overrun message holds raw bytes of a message which
                     // could not be read.
-                    NetlinkPayload::Overrun(_) => {
-                        Some(Err(FouError::RequestFailed(
-                            "Netlink message overrun, messages were lost"
-                                .to_string(),
-                        )))
-                    }
+                    NetlinkPayload::Overrun(_) => Some(Err(FouError::new(
+                        ErrorKind::RequestFailed,
+                        "Netlink message overrun, messages were lost",
+                    ))),
                     payload => Some(Err(FouError::unexpected_message(
                         NetlinkMessage::new(header, payload),
                     ))),
@@ -317,9 +316,8 @@ mod tests {
 
     #[tokio::test]
     async fn stream_error_is_forwarded() {
-        let replies = vec![Err(FouError::IoError(
-            std::io::Error::from_raw_os_error(13),
-        ))];
+        let replies =
+            vec![Err(FouError::from(std::io::Error::from_raw_os_error(13)))];
 
         let replies =
             parse_nl_msg_stream(inner_message(), stream::iter(replies))
