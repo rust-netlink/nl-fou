@@ -77,7 +77,7 @@ impl FouHandle {
                 ErrorKind::Bug,
                 "received no reply for a targeted FOU get",
             )),
-            1 => Ok(FouConfig::from(listeners.remove(0))),
+            1 => Ok(FouConfig::try_from(listeners.remove(0))?),
             count => Err(FouError::new(
                 ErrorKind::Bug,
                 format!("received {count} replies for a targeted FOU get"),
@@ -97,7 +97,7 @@ impl FouHandle {
 
         let mut listeners = Vec::new();
         while let Some(reply) = stream.next().await {
-            listeners.push(FouConfig::from(reply?));
+            listeners.push(FouConfig::try_from(reply?)?);
         }
         Ok(listeners)
     }

@@ -79,8 +79,9 @@ async fn delete_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
   A missing listener reports `ErrorKind::NotFound` with the kernel `ESRCH`
   details. `FouHandle::get_all()` parses every modeled attribute the kernel
   reports; the returned configuration can be applied again with
-  `FouHandle::add()`. Use `FouHandle::request()` if unmodeled attributes must
-  be retained.
+  `FouHandle::add()`. Parsing uses `TryFrom<FouMessage>`: unmodeled attributes
+  are discarded and messages which are not valid add configurations are
+  rejected. Use `FouHandle::request()` for a lossless low-level reply.
 - The `fou` kernel module does not auto-load when the generic netlink
   family is resolved, load it with `modprobe fou` before adding a
   listener.

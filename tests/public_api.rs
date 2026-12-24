@@ -69,6 +69,12 @@ fn reachable_public_types_are_nameable() {
 }
 
 #[test]
+fn fou_config_parses_with_try_from() {
+    let message = FouMessage::new(FouCmd::Get);
+    let _: Result<FouConfig, FouError> = FouConfig::try_from(message);
+}
+
+#[test]
 fn complete_config_builders_are_public() {
     let direct = FouConfig::direct(5555, IpProtocol::Udp);
     let gue = FouConfig::gue(5555);
