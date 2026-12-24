@@ -77,6 +77,17 @@ fn complete_config_builders_are_public() {
     assert!(gue.build(FouCmd::Add).is_ok());
 }
 
+#[test]
+fn fou_error_exposes_kind_and_message() {
+    let err = FouError::new(ErrorKind::InvalidInput, "bad input");
+
+    assert_eq!(err.kind, ErrorKind::InvalidInput);
+    assert_eq!(err.kind(), ErrorKind::InvalidInput);
+    assert_eq!(err.msg, "bad input");
+    assert_eq!(err.message(), "bad input");
+    assert_eq!(err.to_string(), "invalid_input: bad input");
+}
+
 #[cfg(any(feature = "tokio_socket", feature = "async_io_socket"))]
 #[test]
 fn connection_constructor_uses_fou_error() {
