@@ -269,3 +269,27 @@ async fn bound_ifindex_with_unspecified_local_round_trips() {
         .await
         .expect("failed to delete replayed listener");
 }
+
+#[tokio::test]
+#[ignore = "needs root and the fou kernel module"]
+async fn family_cache_can_be_invalidated() {
+    load_fou_module();
+    let handle = connect().await;
+
+    handle.show().await.expect("failed to show listeners");
+    assert!(handle.invalidate_family_cache().await);
+    assert!(!handle.invalidate_family_cache().await);
+
+    handle
+        .show()
+        .await
+        .expect("failed to show listeners after invalidation");
+    assert!(handle.invalidate_family_cache().await);
+
+    handle.clear_family_cache().await;
+    assert!(!handle.invalidate_family_cache().await);
+    handle
+        .show()
+        .await
+        .expect("failed to show listeners after clearing the cache");
+}
