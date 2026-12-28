@@ -1,4 +1,75 @@
 # Changelog
+## [1.0.0-rc1] - 2026-12-28
+### Breaking changes
+ - Adopt `netlink-packet-core` 1.0.0, `netlink-packet-fou` 1.0.0-rc1,
+   `genetlink` 1.0.0-rc4, `netlink-packet-generic` 1.0.0-rc3,
+   `netlink-proto` 1.0.0-rc4, and `netlink-sys` 1.0.0-rc3. Check their
+   release notes for upstream 1.0 API changes. (0fbcf9e, c3bd8aa, 460484b)
+ - Replace `FouEncap` with `FouEncapType`, use `FouEncapType` for
+   `FouConfig::encap`, and store `FouIpProtocol` in `FouConfig::ipproto`
+   instead of a raw `u8`. (c3bd8aa)
+ - Rename the `smol_socket` feature to `async_io_socket` to match
+   `netlink-proto`, remove the `async-std` and `futures-channel`
+   dependencies, and expose `new_connection()` with either socket feature.
+   (460484b, bf25323, 2e89146)
+ - Return `FouError` from `new_connection()` and
+   `new_connection_with_socket()`, and replace the unsolicited message
+   receiver with `NetlinkUnsolicitedStream`. (0fbcf9e, c3bd8aa, 7c8e983)
+ - Make `FouError` a non-exhaustive struct with public `kind` and `msg`
+   fields, remove `Clone`, `PartialEq`, and `Eq`, and add
+   `RequestFailed`, `EncodeError`, `IoError`, and `NotFound` error kinds.
+   Expose errno, netlink message, and error source through
+   `raw_os_error()`, `netlink_message()`, and `Error::source()`, and change
+   `FouError::new()` to take a kind and message only. (7c8e983, 03a6348,
+   171f924)
+ - Make all `FouHandle` methods take `&self` instead of `&mut self`, and
+   make `FouHandle::request()` take a complete
+   `NetlinkMessage<GenlMessage<FouMessage>>` and return a stream of
+   complete replies. (b7d198c, bd4c1b6)
+ - Replace `FouHandle::add()` and `FouHandle::get_all()` with declarative
+   `FouHandle::apply()` and unconditional `FouHandle::show()`. (9a868a1)
+ - Replace `From<FouMessage>` for `FouConfig` with fallible
+   `TryFrom<FouMessage>`, which discards unmodeled attributes and rejects
+   messages which are not valid add configurations. (1451d0a)
+
+### New features
+ - Add `FouSession` behind the `tokio_socket` feature to spawn the
+   connection on the current Tokio runtime and hide the unsolicited message
+   stream. (c434cbf)
+ - Add declarative `FouHandle::apply()` which adds a missing listener,
+   leaves an identical listener untouched, or replaces a differing one, and
+   add `FouHandle::show()` to list all listeners. (9a868a1)
+ - Add `FouConfig::direct()`, `FouConfig::gue()`, and fluent `family()`,
+   `local()`, `peer()`, `ifindex()`, and `remcsum_nopartial()` builders.
+   (96d48d2)
+ - Add `FouHandle::clear_family_cache()` and
+   `FouHandle::invalidate_family_cache()` to refresh the cached `fou`
+   family ID after kernel module reload. (3f6736d)
+ - Add `From<GenetlinkHandle>` and
+   `From<ConnectionHandle<RawGenlMessage>>` for `FouHandle`. (b7d198c)
+ - Re-export the generic-netlink, packet, protocol, and socket crates as
+   `genl`, `packet_core`, `packet_fou`, `packet_generic`, `proto`, and `sys`
+   modules. (bf4ab5c)
+
+### Bug fixes
+ - Classify generic-netlink decode, encode, socket, and dump failures
+   correctly and preserve errno, request messages, and error sources.
+   (7c8e983)
+ - Report kernel `ESRCH` from targeted FOU get and delete as
+   `ErrorKind::NotFound` while retaining errno, netlink request, and
+   `ErrorMessage` source. (171f924)
+ - Preserve unspecified local and peer addresses when an interface index or
+   peer port requires them, so interface-bound listeners parse and replay.
+   (96d48d2, 7c7d847)
+ - Validate unsupported commands, address families, encapsulation types,
+   protocols, and interface indexes, and preflight-encode attributes in
+   `FouConfig::build()`. (96d48d2)
+ - Handle `NLMSG_DONE` messages without an error code as successful and
+   adapt to plain integer netlink error codes. (c3bd8aa)
+ - Gate Tokio examples, tests, and README doctests on `tokio_socket`, and
+   use `async_io_socket` consistently in CI and documentation. (bf25323,
+   2e89146)
+
 ## [0.1.1] - 2026-11-04
 ### Breaking changes
  - N/A
