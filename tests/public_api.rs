@@ -123,3 +123,35 @@ fn fou_error_exposes_kind_and_message() {
 fn connection_constructor_uses_fou_error() {
     let _: fn() -> Result<_, FouError> = nl_fou::new_connection;
 }
+
+#[cfg(feature = "tokio_socket")]
+#[test]
+fn tokio_session_is_public() {
+    fn session_operations(session: &nl_fou::FouSession) {
+        let _: &FouHandle = session.handle();
+        let _: FouHandle = session.handle().clone();
+    }
+
+    let _ = session_operations;
+    let _: fn() -> Result<nl_fou::FouSession, FouError> =
+        nl_fou::FouSession::new;
+    let _ = type_name::<Option<nl_fou::FouSession>>();
+}
+
+#[cfg(feature = "tokio_socket")]
+#[tokio::test]
+async fn tokio_session_spawns_connection() {
+    let session =
+        nl_fou::FouSession::new().expect("failed to create Tokio FOU session");
+    let handle = session.handle().clone();
+    drop(session);
+    drop(handle);
+}
+
+#[cfg(feature = "tokio_socket")]
+#[test]
+fn tokio_session_is_debug() {
+    fn assert_traits<T: Debug>() {}
+
+    assert_traits::<nl_fou::FouSession>();
+}

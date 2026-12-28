@@ -19,7 +19,7 @@ crate-type = ["lib"]
 
 [features]
 default = ["tokio_socket"]
-tokio_socket = ["netlink-proto/tokio_socket"]
+tokio_socket = ["netlink-proto/tokio_socket", "tokio"]
 async_io_socket = ["netlink-proto/async_io_socket"]
 
 [dependencies]
@@ -32,6 +32,7 @@ netlink-packet-generic = "1.0.0-rc3"
 netlink-proto = { default-features = false, version = "1.0.0-rc4" }
 netlink-sys = { version = "1.0.0-rc3" }
 libc = "0.2"
+tokio = { version = "1.44.0", features = ["rt"], optional = true }
 
 [dev-dependencies]
 env_logger = "0.11.0"

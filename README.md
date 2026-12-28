@@ -2,7 +2,10 @@
 
 ## Features
 
-- The default `tokio_socket` feature provides `new_connection()` using Tokio.
+- The default `tokio_socket` feature provides `FouSession`, which spawns the
+  connection on the current Tokio runtime and hides the unsolicited message
+  stream, as well as `new_connection()` for the connection, handle, and
+  stream tuple.
 - Disable default features and enable `async_io_socket` to provide
   `new_connection()` using the `async-io` socket. Use
   `new_connection_with_socket()` for a custom socket or runtime.
@@ -16,11 +19,10 @@ with the same key. Applying the same configuration twice is a no-op.
 use nl_fou::{FouConfig, IpProtocol};
 
 async fn apply_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
-    let (conn, handle, _) = nl_fou::new_connection()?;
-    tokio::spawn(conn);
+    let session = nl_fou::FouSession::new()?;
 
     let config = FouConfig::direct(5555, IpProtocol::Udp);
-    handle.apply(&config).await?;
+    session.handle().apply(&config).await?;
     Ok(())
 }
 ```
@@ -31,10 +33,9 @@ async fn apply_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
 
 ```rust
 async fn show_fou_listeners() -> Result<(), Box<dyn std::error::Error>> {
-    let (conn, handle, _) = nl_fou::new_connection()?;
-    tokio::spawn(conn);
+    let session = nl_fou::FouSession::new()?;
 
-    for listener in handle.show().await? {
+    for listener in session.handle().show().await? {
         println!("{listener:?}");
     }
     Ok(())
@@ -52,10 +53,9 @@ defaults of `ip fou del`:
 use nl_fou::FouConfig;
 
 async fn delete_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
-    let (conn, handle, _) = nl_fou::new_connection()?;
-    tokio::spawn(conn);
+    let session = nl_fou::FouSession::new()?;
 
-    handle.delete(&FouConfig::new(5555)).await?;
+    session.handle().delete(&FouConfig::new(5555)).await?;
     Ok(())
 }
 ```
@@ -91,6 +91,11 @@ async fn delete_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
 - `FouConfig::build()` validates the configuration and turns it into a
   `FouMessage`. Use `FouHandle::request()` with a complete
   `NetlinkMessage<GenlMessage<FouMessage>>` for low-level control.
+- `FouSession::new()` requires a Tokio runtime. Dropping the session drops
+  its handle and connection task; cloned handles keep the connection running
+  until the last clone is dropped. Use `new_connection()` or
+  `new_connection_with_socket()` when you need a custom runtime or socket, or
+  access to the unsolicited message stream.
 - The `fou` kernel module does not auto-load when the generic netlink
   family is resolved, load it with `modprobe fou` before adding a
   listener.
