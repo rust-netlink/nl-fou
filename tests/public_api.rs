@@ -15,6 +15,8 @@ async fn shared_handle_operations_compile(
     let _ = handle.apply(config).await;
     let _ = handle.delete(config).await;
     let _ = handle.show().await;
+    handle.clear_family_cache().await;
+    let _: bool = handle.invalidate_family_cache().await;
 
     let message = packet_core::NetlinkMessage::from(
         packet_generic::GenlMessage::from_payload(packet_fou::FouMessage::new(
@@ -146,6 +148,17 @@ async fn tokio_session_spawns_connection() {
     let handle = session.handle().clone();
     drop(session);
     drop(handle);
+}
+
+#[cfg(feature = "tokio_socket")]
+#[tokio::test]
+async fn family_cache_can_be_invalidated_before_resolution() {
+    let session =
+        nl_fou::FouSession::new().expect("failed to create Tokio FOU session");
+    let handle = session.handle();
+
+    handle.clear_family_cache().await;
+    assert!(!handle.invalidate_family_cache().await);
 }
 
 #[cfg(feature = "tokio_socket")]

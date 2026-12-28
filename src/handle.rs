@@ -8,7 +8,7 @@ use netlink_packet_core::{
     NLM_F_ACK, NLM_F_DUMP, NLM_F_REQUEST, NetlinkMessage, NetlinkPayload,
 };
 use netlink_packet_fou::{FouCmd, FouMessage};
-use netlink_packet_generic::GenlMessage;
+use netlink_packet_generic::{GenlFamily, GenlMessage};
 use netlink_proto::ConnectionHandle;
 
 use crate::{ErrorKind, FouConfig, FouError};
@@ -16,7 +16,11 @@ use crate::{ErrorKind, FouConfig, FouError};
 /// A handle for issuing FOU generic-netlink requests.
 ///
 /// Cloning the handle is cheap and shares the underlying connection and
-/// generic-netlink family ID cache.
+/// generic-netlink family ID cache. The cached `fou` family ID stays valid
+/// for the lifetime of the connection; call
+/// [`FouHandle::invalidate_family_cache`] or
+/// [`FouHandle::clear_family_cache`] after the `fou` kernel module may have
+/// been reloaded or its family ID reassigned.
 #[derive(Clone, Debug)]
 pub struct FouHandle {
     handle: GenetlinkHandle,
@@ -37,6 +41,28 @@ impl From<ConnectionHandle<RawGenlMessage>> for FouHandle {
 impl FouHandle {
     pub(crate) fn new(handle: GenetlinkHandle) -> Self {
         Self::from(handle)
+    }
+
+    /// Clear the cached generic-netlink family IDs.
+    ///
+    /// The cache is shared by all clones of this handle. Call this after the
+    /// `fou` kernel module may have been reloaded or its family ID
+    /// reassigned so the next request resolves the family again.
+    pub async fn clear_family_cache(&self) {
+        self.handle.clear_family_cache().await;
+    }
+
+    /// Invalidate the cached FOU generic-netlink family ID.
+    ///
+    /// The cache is shared by all clones of this handle. Call this after the
+    /// `fou` kernel module may have been reloaded or its family ID
+    /// reassigned so the next request resolves the family again.
+    ///
+    /// Returns `true` when the family ID was cached.
+    pub async fn invalidate_family_cache(&self) -> bool {
+        self.handle
+            .invalidate_family_cache(FouMessage::family_name())
+            .await
     }
 
     /// Create or reconcile the FOU listener described by `config`.

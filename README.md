@@ -8,7 +8,9 @@
   stream tuple.
 - Disable default features and enable `async_io_socket` to provide
   `new_connection()` using the `async-io` socket. Use
-  `new_connection_with_socket()` for a custom socket or runtime.
+  `new_connection_with_socket()` for a custom socket or runtime, see
+  `examples/show_fou_listeners_async_io.rs` for selecting `async-io` and
+  `AsyncIoSocket` explicitly.
 
 ## To apply a FOU listener
 
@@ -99,6 +101,10 @@ async fn delete_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
 - The `fou` kernel module does not auto-load when the generic netlink
   family is resolved, load it with `modprobe fou` before adding a
   listener.
+- The generic-netlink family ID is cached per connection. After the `fou`
+  module may have been reloaded, call
+  `FouHandle::invalidate_family_cache()` or `FouHandle::clear_family_cache()`
+  so the next request resolves the family ID again.
 - The generic-netlink, netlink packet, protocol, and socket types used in
   public signatures are re-exported as `genl`, `packet_core`, `packet_fou`,
   `packet_generic`, `proto`, and `sys`.

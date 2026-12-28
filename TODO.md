@@ -21,15 +21,19 @@
   connection on the current Tokio runtime and hides the unused unsolicited
   message stream. Tuple constructors `new_connection()` and
   `new_connection_with_socket()` remain for custom runtimes and socket types.
-- [ ] Evaluate generic-netlink family cache invalidation. Reloading the
-  `fou` module can stale the cached family ID; consider exposing clear and
-  invalidate methods as other netlink crates do.
+- [x] Expose generic-netlink family cache invalidation on `FouHandle`:
+  `clear_family_cache()` and `invalidate_family_cache()` delegate to
+  `GenetlinkHandle`, matching the sibling netlink crates. Invalidation stays
+  caller-driven because this crate does not subscribe to `nlctrl`
+  notifications; callers can refresh the cached `fou` family ID after the
+  module is reloaded.
 
 ## Validation and release
 
-- [ ] Add a runnable async-io example or test. The feature matrix compiles,
-  but there is no example that selects a runtime and socket type for
-  `new_connection_with_socket()`.
+- [x] Add a runnable async-io example and test. The example and integration
+  test select `async-io` plus `AsyncIoSocket` explicitly through
+  `new_connection_with_socket()`, and drive the connection on
+  `async-io::block_on()` under the `async_io_socket` feature.
 - [ ] Add a CI matrix covering default features, no default features,
   `async_io_socket`, `--all-targets`, Clippy, and documentation tests, plus a
   privileged Linux job for the ignored kernel tests.
