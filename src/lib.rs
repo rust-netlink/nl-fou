@@ -13,11 +13,10 @@
 //! use nl_fou::{FouConfig, IpProtocol};
 //!
 //! async fn apply_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
-//!     let (conn, handle, _) = nl_fou::new_connection()?;
-//!     tokio::spawn(conn);
+//!     let session = nl_fou::FouSession::new()?;
 //!
 //!     let config = FouConfig::direct(5555, IpProtocol::Udp);
-//!     handle.apply(&config).await?;
+//!     session.handle().apply(&config).await?;
 //!     Ok(())
 //! }
 //! # }
@@ -30,10 +29,9 @@
 //! # #[cfg(feature = "tokio_socket")]
 //! # fn show_example() {
 //! async fn show_fou_listeners() -> Result<(), Box<dyn std::error::Error>> {
-//!     let (conn, handle, _) = nl_fou::new_connection()?;
-//!     tokio::spawn(conn);
+//!     let session = nl_fou::FouSession::new()?;
 //!
-//!     for listener in handle.show().await? {
+//!     for listener in session.handle().show().await? {
 //!         println!("{listener:?}");
 //!     }
 //!     Ok(())
@@ -51,14 +49,18 @@
 //! use nl_fou::FouConfig;
 //!
 //! async fn delete_fou_listener() -> Result<(), Box<dyn std::error::Error>> {
-//!     let (conn, handle, _) = nl_fou::new_connection()?;
-//!     tokio::spawn(conn);
+//!     let session = nl_fou::FouSession::new()?;
 //!
-//!     handle.delete(&FouConfig::new(5555)).await?;
+//!     session.handle().delete(&FouConfig::new(5555)).await?;
 //!     Ok(())
 //! }
 //! # }
 //! ```
+//!
+//! `FouSession` is the convenience for Tokio: it spawns the connection and
+//! hides the unsolicited message stream. Use `new_connection()` or
+//! [`new_connection_with_socket`] to control the runtime, socket, or
+//! unsolicited stream yourself.
 //!
 //! A [FouConfig] which [FouHandle::show] returned describes a modeled
 //! listener of the kernel, [FouHandle::apply] accepts it again. Use
@@ -82,6 +84,8 @@ pub use netlink_packet_generic as packet_generic;
 pub use netlink_proto as proto;
 pub use netlink_proto::sys;
 
+#[cfg(feature = "tokio_socket")]
+pub use self::connection::FouSession;
 #[cfg(any(feature = "tokio_socket", feature = "async_io_socket"))]
 pub use self::connection::new_connection;
 pub use self::{

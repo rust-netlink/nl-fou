@@ -17,8 +17,8 @@ async fn main() {
 
     let config = FouConfig::direct(port, IpProtocol::Udp);
 
-    let (connection, handle, _) = nl_fou::new_connection().unwrap();
-    tokio::spawn(connection);
+    let session = nl_fou::FouSession::new().unwrap();
+    let handle = session.handle();
     handle.apply(&config).await.unwrap();
 
     println!("Applied listener {config:?}");

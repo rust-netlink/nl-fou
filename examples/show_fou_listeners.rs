@@ -7,10 +7,9 @@ async fn main() {
     )
     .init();
 
-    let (connection, handle, _) = nl_fou::new_connection().unwrap();
-    tokio::spawn(connection);
+    let session = nl_fou::FouSession::new().unwrap();
 
-    for listener in handle.show().await.unwrap() {
+    for listener in session.handle().show().await.unwrap() {
         println!("{listener:?}");
     }
 }

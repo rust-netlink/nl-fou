@@ -10,13 +10,17 @@
   request API remains the lossless interface.
 - [x] Missing-listener semantics: kernel `ESRCH` is classified as
   `ErrorKind::NotFound` while retaining the errno and netlink request.
-- [ ] Evaluate operation-specific request objects. Compare apply, show, and
-  delete request structs with `.execute()` against the current direct async
-  methods; adopt them only if synchronous validation and wire parity justify
-  the extra API surface.
-- [ ] Evaluate an owned Tokio session convenience that spawns the connection
-  and hides the unused unsolicited stream. Preserve tuple constructors for
-  custom runtimes.
+- [x] Keep direct async `apply()`, `show()` and `delete()` methods rather
+  than operation-specific request objects. None of the operations has
+  per-request options, synchronous validation is already available through
+  `FouConfig::build()`, and request structs would only wrap the same
+  messages behind `.execute()` while adding three public types and
+  breaking call sites. Wire parity is possible by sharing the existing
+  helper paths, but does not justify the extra API surface on its own.
+- [x] Add an owned Tokio session convenience, `FouSession`, which spawns the
+  connection on the current Tokio runtime and hides the unused unsolicited
+  message stream. Tuple constructors `new_connection()` and
+  `new_connection_with_socket()` remain for custom runtimes and socket types.
 - [ ] Evaluate generic-netlink family cache invalidation. Reloading the
   `fou` module can stale the cached family ID; consider exposing clear and
   invalidate methods as other netlink crates do.
